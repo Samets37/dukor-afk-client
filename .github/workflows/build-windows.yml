@@ -1,0 +1,45 @@
+name: Build DUKOR Windows executable
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Publish single-file portable EXE
+        shell: pwsh
+        run: dotnet publish Dukor/Dukor.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=None -p:DebugSymbols=false --output publish
+
+      - name: Build clean delivery package (EXE + source only)
+        shell: pwsh
+        run: |
+          if (!(Test-Path 'publish/DUKOR-AFK-Client.exe')) { throw 'DUKOR-AFK-Client.exe was not created.' }
+          New-Item -ItemType Directory -Force -Path 'delivery/Sources' | Out-Null
+          Copy-Item 'publish/DUKOR-AFK-Client.exe' 'delivery/DUKOR-AFK-Client.exe'
+          Copy-Item 'Dukor/*.cs' 'delivery/Sources/'
+          Copy-Item 'Dukor/*.csproj' 'delivery/Sources/'
+          Copy-Item 'Dukor/app.manifest' 'delivery/Sources/'
+          Compress-Archive -Path 'delivery/*' -DestinationPath 'DUKOR-AFK-Client.zip' -Force
+          Get-Item 'delivery/DUKOR-AFK-Client.exe' | Format-List Name,Length
+
+      - name: Upload final DUKOR package
+        uses: actions/upload-artifact@v4
+        with:
+          name: DUKOR-AFK-Client
+          path: DUKOR-AFK-Client.zip
+          if-no-files-found: error
+          retention-days: 14
