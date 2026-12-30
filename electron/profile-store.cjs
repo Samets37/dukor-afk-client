@@ -32,7 +32,7 @@ class ProfileStore {
     this.settingsFile = path.join(directory, 'settings.json');
     this.secureStore = secureStore;
     this.profiles = [];
-    this.settings = { backgroundPath: null, backgroundOverlay: 0.72, connectGapMs: 1400 };
+    this.settings = { backgroundPath: null, backgroundOverlay: 0.72, connectGapMs: 1400, accentColor: '#ff6a00', queueWaitMinutes: 120 };
   }
 
   async init() {
