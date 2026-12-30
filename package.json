@@ -1,6 +1,6 @@
 {
   "name": "dukor-afk-client",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Dukor - multi-account Minecraft Java AFK desktop client",
   "productName": "Dukor",
   "private": true,
@@ -54,7 +54,7 @@
           ]
         }
       ],
-      "artifactName": "Dukor-${version}-Portable.${ext}",
+      "artifactName": "Dukor-${version}-Setup.${ext}",
       "requestedExecutionLevel": "asInvoker",
       "icon": "assets/dukor-logo.ico"
     },
@@ -70,7 +70,8 @@
         "provider": "github",
         "owner": "Samets37",
         "repo": "dukor-afk-client",
-        "private": true
+        "private": false,
+        "releaseType": "release"
       }
     ]
   }
