@@ -9,6 +9,7 @@ function engineForVersion(version) {
 const { createSocksConnector } = require('./proxy-connector.cjs');
 const { normalizeVersion } = require('../core/version-catalog.cjs');
 const { simplifyChatMessage } = require('../core/chat-format.cjs');
+const { parseQueuePosition } = require('../core/queue-status.cjs');
 
 function describeKickReason(reason) {
   if (reason == null) return 'Sunucu kick nedeni göndermedi.';
@@ -45,10 +46,11 @@ function describeKickReason(reason) {
 }
 
 class BotInstance extends EventEmitter {
-  constructor(profile, { appDataPath }) {
+  constructor(profile, { appDataPath, getSettings = () => ({}) }) {
     super();
     this.profile = profile;
     this.appDataPath = appDataPath;
+    this.getSettings = getSettings;
     this.bot = null;
     this.status = 'offline';
     this.manualDisconnect = false;
@@ -61,6 +63,10 @@ class BotInstance extends EventEmitter {
     this._connecting = false;
     this._spawned = false;
     this._serverKickedBeforeSpawn = false;
+    this._loginAcceptedAt = null;
+    this.queueStartedAt = null;
+    this.queuePosition = null;
+    this.queueWaitTimer = null;
   }
 
   snapshot() {
@@ -82,6 +88,8 @@ class BotInstance extends EventEmitter {
       } : null,
       uptimeMs: this.startedAt ? Date.now() - this.startedAt : 0,
       reconnectCount: this.retryCount,
+      queuePosition: this.queuePosition,
+      queueWaitStartedAt: this.queueStartedAt,
       lastError: this.lastError
     };
   }
@@ -98,6 +106,10 @@ class BotInstance extends EventEmitter {
   async connect() {
     this._spawned = false;
     this._serverKickedBeforeSpawn = false;
+    this._loginAcceptedAt = null;
+    this.queueStartedAt = null;
+    this.queuePosition = null;
+    this.clearQueueWaitTimer();
     this.manualDisconnect = false;
     if (this._connecting || this.status === 'online') return;
     if (this.reconnectTimer) { clearTimeout(this.reconnectTimer); this.reconnectTimer = null; }
@@ -115,6 +127,8 @@ class BotInstance extends EventEmitter {
       return;
     }
 
+    const configuredWaitMinutes = Math.max(0, Math.min(1440, Number(this.getSettings()?.queueWaitMinutes ?? 120)));
+    const queueTimeoutGrace = configuredWaitMinutes > 0 ? Math.max(300000, configuredWaitMinutes * 60000 + 30000) : 600000;
     const options = {
       host: this.profile.host,
       port: Number(this.profile.port) || 25565,
@@ -123,7 +137,7 @@ class BotInstance extends EventEmitter {
       version,
       hideErrors: false,
       keepAlive: true,
-      checkTimeoutInterval: 300000, // Longer grace period for legitimate server queues/loading screens.
+      checkTimeoutInterval: queueTimeoutGrace, // Follow the configured queue waiting window.
       profilesFolder: path.join(this.appDataPath, 'msa-cache'),
       onMsaCode: data => this.emit('event', {
         type: 'msa-code',
@@ -158,6 +172,10 @@ class BotInstance extends EventEmitter {
   attachEvents(bot) {
     bot.once('login', () => {
       this._connecting = false;
+      this._loginAcceptedAt = Date.now();
+      this.queueStartedAt = this._loginAcceptedAt;
+      this.queuePosition = null;
+      this.startQueueWaitTimer();
       this.setStatus('logging-in');
       this.log('Minecraft login handshake accepted. Waiting for world spawn.');
     });
@@ -165,6 +183,10 @@ class BotInstance extends EventEmitter {
     bot.once('spawn', () => {
       this._connecting = false;
       this._spawned = true;
+      this.clearQueueWaitTimer();
+      this._loginAcceptedAt = null;
+      this.queueStartedAt = null;
+      this.queuePosition = null;
       this._serverKickedBeforeSpawn = false;
       this.startedAt = Date.now();
       this.setStatus('online');
@@ -179,12 +201,16 @@ class BotInstance extends EventEmitter {
 
     bot.on('messagestr', message => {
       this.emit('event', { type: 'chat', id: this.profile.id, message: simplifyChatMessage(message), at: new Date().toISOString() });
+      this.updateQueuePosition(message);
     });
 
     bot.on('title', (title, type) => {
       const text = simplifyChatMessage(title);
       if (text) this.log('Server title (' + (type || 'title') + '): ' + text);
+      this.updateQueuePosition(title);
     });
+
+    bot.on('bossBar', data => this.updateQueuePosition(data?.title ?? data));
 
     bot.on('kicked', (reason, loggedIn) => {
       if (!this._spawned) this._serverKickedBeforeSpawn = true;
@@ -204,8 +230,14 @@ class BotInstance extends EventEmitter {
     bot.on('windowUpdate', () => this.emit('event', { type: 'inventory', id: this.profile.id, items: this.getInventory() }));
 
     bot.once('end', reason => {
-      const avoidQueueReset = this._serverKickedBeforeSpawn && !this._spawned;
+      // Reconnecting after login but before spawn may restart a legitimate server queue.
+      const endedBeforeSpawn = Boolean(this._loginAcceptedAt && !this._spawned);
+      const wasManualDisconnect = this.manualDisconnect;
       this._serverKickedBeforeSpawn = false;
+      this.clearQueueWaitTimer();
+      this._loginAcceptedAt = null;
+      this.queueStartedAt = null;
+      this.queuePosition = null;
       this._connecting = false;
       this.stopTimers();
       if (this.stableTimer) clearTimeout(this.stableTimer);
@@ -214,12 +246,42 @@ class BotInstance extends EventEmitter {
       this.bot = null;
       this.startedAt = null;
       this.setStatus('offline');
-      if (avoidQueueReset) {
-        this.log('Automatic reconnect paused after a server kick before world spawn. This avoids repeatedly restarting the server queue; reconnect manually after checking the kick reason.', 'warning');
+      if (endedBeforeSpawn && !wasManualDisconnect) {
+        this.log('Automatic reconnect paused because the server connection ended before world spawn. Reconnecting automatically could reset the queue; reconnect manually after checking the server message.', 'warning');
       } else {
         this.scheduleReconnect();
       }
     });
+  }
+
+  updateQueuePosition(value) {
+    if (this._spawned) return;
+    const position = parseQueuePosition(value);
+    if (position == null || position === this.queuePosition) return;
+    this.queuePosition = position;
+    this.log('Server-reported queue position: #' + position, 'system');
+    this.emit('event', { type: 'state', id: this.profile.id, state: this.snapshot() });
+  }
+
+  startQueueWaitTimer() {
+    this.clearQueueWaitTimer();
+    const minutes = Math.max(0, Math.min(1440, Number(this.getSettings()?.queueWaitMinutes ?? 120)));
+    if (minutes === 0) {
+      this.log('Queue wait limit: unlimited.');
+      return;
+    }
+    this.queueWaitTimer = setTimeout(() => {
+      this.queueWaitTimer = null;
+      if (this.bot && !this._spawned) {
+        this.log('Configured queue wait time (' + minutes + ' minutes) reached. Disconnecting.', 'warning');
+        void this.disconnect();
+      }
+    }, minutes * 60000);
+  }
+
+  clearQueueWaitTimer() {
+    if (this.queueWaitTimer) clearTimeout(this.queueWaitTimer);
+    this.queueWaitTimer = null;
   }
 
   friendlyError(error) {
@@ -271,6 +333,7 @@ class BotInstance extends EventEmitter {
   }
 
   stopTimers() {
+    this.clearQueueWaitTimer();
     if (this.antiAfkTimer) clearInterval(this.antiAfkTimer);
     this.antiAfkTimer = null;
     if (this.bot) {
