@@ -265,8 +265,12 @@ class BotInstance extends EventEmitter {
   handleServerDialog(packet) {
     try {
       const raw = packet?.dialog ?? packet;
-      const isNbtTag = raw && ['compound','list','string'].includes(raw.type) && Object.prototype.hasOwnProperty.call(raw, 'value');
-      const dialog = isNbtTag ? nbt.simplify(raw) : raw;
+      // In CONFIGURATION the packet carries anonymous NBT directly; in PLAY
+      // the registry holder wraps inline definitions in a { data: NBT } field.
+      const candidate = raw?.data ?? raw;
+      if (raw?.dialog !== undefined && raw?.data === undefined) throw new Error('Sunucu kayıtlı Dialog kimliği gönderdi; bu kayıtlı tanım henüz çözümlenemiyor.');
+      const isNbtTag = candidate && ['compound','list','string'].includes(candidate.type) && Object.prototype.hasOwnProperty.call(candidate, 'value');
+      const dialog = isNbtTag ? nbt.simplify(candidate) : candidate;
       const view = prepareDialogView(dialog);
       this.activeDialog = view;
       this.log('Sunucudan doğrulama formu alındı: ' + view.title, 'system');
