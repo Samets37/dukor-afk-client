@@ -40,7 +40,7 @@
           <button class="btn btn-primary full-width" id="add-account-btn"><span class="btn-symbol">＋</span> Yeni Hesap Ekle</button>
           <button class="btn btn-secondary full-width" id="connect-all-btn"><span class="btn-symbol">▶</span> Tüm Hesaplara Gir</button>
           <div class="sidebar-meta">
-            <span class="version-badge">DUKOR <b>1.1.0</b></span>
+            <span class="version-badge">DUKOR <b>1.2.0</b></span>
             <span>JAVA EDITION</span>
           </div>
         </div>
@@ -56,6 +56,7 @@
                 <span id="selected-state" class="status-pill status-offline"><i></i> Çevrimdışı</span>
               </div>
               <div id="selected-meta" class="muted">Yeni bir hesap ekleyerek başlayabilirsin.</div>
+              <div id="queue-info" class="queue-info" aria-live="polite"></div>
             </div>
           </div>
           <div class="selected-actions">
@@ -246,8 +247,11 @@ move stop</textarea>
       <div class="settings-content">
         <div class="settings-preview" id="settings-preview"><span>Arka plan önizlemesi</span></div>
         <div class="button-row"><button class="btn btn-primary" id="choose-background-btn" type="button">Bilgisayardan resim seç</button><button class="btn btn-secondary" id="clear-background-btn" type="button">Varsayılana dön</button></div>
+        <label class="inline-setting">Tema rengi <input id="theme-color" type="color" value="#ff6a00"></label>
         <label>Arka plan karartma <input id="background-overlay" type="range" min="0" max="95" value="72"></label>
         <label>Toplu bağlanma aralığı (ms)<input id="connect-gap" type="number" min="250" max="15000" value="1400"></label>
+        <label>Kuyrukta en fazla bekleme süresi (dakika)<input id="queue-wait-minutes" type="number" min="0" max="1440" step="1" value="120"></label>
+        <p class="settings-hint">0 = sınırsız bekleme. Süre dolarsa bot bağlantıyı kapatır. Sıra numarası yalnızca sunucu bu bilgiyi mesaj veya başlıkta gönderirse gösterilebilir. Sunucu bağlantıyı keserse Dukor otomatik tekrar bağlanmaz; böylece sırayı tekrar başlatmaz.</p>
         <p class="fine-print">Proxy ve AuthMe parolaları OS destekli şifreleme ile saklanır. Microsoft oturum önbelleği Mineflayer / prismarine-auth tarafından Dukor kullanıcı verisi klasöründe tutulur.</p>
       </div>
       <div class="modal-footer"><button class="btn btn-primary" type="submit">Ayarları kaydet</button></div>
