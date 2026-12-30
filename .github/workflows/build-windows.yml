@@ -11,6 +11,7 @@ permissions:
 jobs:
   test-and-build:
     runs-on: windows-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -27,6 +28,10 @@ jobs:
         run: npm test
 
       - name: Build portable EXE
+        shell: pwsh
+        env:
+          DEBUG: electron-builder
+          NODE_OPTIONS: --max-old-space-size=4096
         run: npm run dist:win
 
       - name: Assemble clean delivery archive
