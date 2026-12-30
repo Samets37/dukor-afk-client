@@ -11,7 +11,7 @@ const { normalizeVersion } = require('../core/version-catalog.cjs');
 const { simplifyChatMessage } = require('../core/chat-format.cjs');
 const { parseQueuePosition } = require('../core/queue-status.cjs');
 const nbt = require('prismarine-nbt');
-const { prepareDialogView, buildDialogNbt, normalizeType } = require('../core/dialog-utils.cjs');
+const { prepareDialogView, buildDialogNbt, normalizeType, readDialogRegistry, resolveDialogDefinition, isNbtTag } = require('../core/dialog-utils.cjs');
 
 function describeKickReason(reason) {
   if (reason == null) return 'Sunucu kick nedeni göndermedi.';
@@ -65,6 +65,7 @@ class BotInstance extends EventEmitter {
     this.miniMap = null;
     this.miniMapSignature = '';
     this.activeDialog = null;
+    this.dialogRegistryEntries = [];
   }
 
   snapshot() {
@@ -117,6 +118,7 @@ class BotInstance extends EventEmitter {
     this.miniMap = null;
     this.miniMapSignature = '';
     this.activeDialog = null;
+    this.dialogRegistryEntries = [];
     this.setStatus('connecting');
     this.lastError = '';
 
@@ -216,6 +218,8 @@ class BotInstance extends EventEmitter {
 
     bot.on('bossBar', data => this.updateQueuePosition(data?.title ?? data));
 
+    // Dialog definitions can be sent inline or referenced by the minecraft:dialog registry.
+    bot._client?.on('registry_data', packet => this.handleDialogRegistry(packet));
     // Dedicated Dialog packets bypass the chat stream entirely.
     bot._client?.on('show_dialog', packet => this.handleServerDialog(packet));
     bot._client?.on('clear_dialog', () => this.clearServerDialog());
@@ -262,15 +266,18 @@ class BotInstance extends EventEmitter {
     });
   }
 
+  handleDialogRegistry(packet) {
+    const entries = readDialogRegistry(packet);
+    if (!entries) return;
+    this.dialogRegistryEntries = entries;
+    const available = entries.filter(entry => entry.value != null).length;
+    this.log('Sunucu Dialog kayıtları alındı: ' + available + '/' + entries.length + '.', 'system');
+  }
+
   handleServerDialog(packet) {
     try {
-      const raw = packet?.dialog ?? packet;
-      // In CONFIGURATION the packet carries anonymous NBT directly; in PLAY
-      // the registry holder wraps inline definitions in a { data: NBT } field.
-      const candidate = raw?.data ?? raw;
-      if (raw?.dialog !== undefined && raw?.data === undefined) throw new Error('Sunucu kayıtlı Dialog kimliği gönderdi; bu kayıtlı tanım henüz çözümlenemiyor.');
-      const isNbtTag = candidate && ['compound','list','string'].includes(candidate.type) && Object.prototype.hasOwnProperty.call(candidate, 'value');
-      const dialog = isNbtTag ? nbt.simplify(candidate) : candidate;
+      const candidate = resolveDialogDefinition(packet, this.dialogRegistryEntries);
+      const dialog = isNbtTag(candidate) ? nbt.simplify(candidate) : candidate;
       const view = prepareDialogView(dialog);
       this.activeDialog = view;
       this.log('Sunucudan doğrulama formu alındı: ' + view.title, 'system');
@@ -280,7 +287,7 @@ class BotInstance extends EventEmitter {
       }});
     } catch (error) {
       this.log('Sunucu doğrulama ekranı okunamadı: ' + error.message, 'warning');
-      this.emit('event', { type: 'server-dialog-error', id: this.profile.id, message: 'Sunucu doğrulama ekranı alındı ancak bu form türü okunamadı.' });
+      this.emit('event', { type: 'server-dialog-error', id: this.profile.id, message: 'Sunucu doğrulama ekranı alındı ancak bu form türü okunamadı: ' + error.message });
     }
   }
 

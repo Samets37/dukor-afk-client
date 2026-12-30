@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { plainText, prepareDialogView, buildDialogNbt } = require('../src/core/dialog-utils.cjs');
+const { plainText, prepareDialogView, buildDialogNbt, readDialogRegistry, resolveDialogDefinition } = require('../src/core/dialog-utils.cjs');
 
 test('flattens dialog title and rich text body', () => {
   assert.equal(plainText({ text: 'Giriş ', extra: [{ text: 'yap' }] }), 'Giriş yap');
@@ -30,4 +30,38 @@ test('builds correctly typed NBT values for form data', () => {
 test('disables unsupported action and field types', () => {
   assert.equal(prepareDialogView({actions:[{label:'Unsupported',action:{type:'minecraft:open_url',url:'https://example.com'}}]}).actions[0].supported,false);
   assert.equal(prepareDialogView({inputs:[{key:'x',type:'minecraft:item'}],actions:[{label:'Submit',action:{type:'minecraft:run_command',command:'/login'}}]}).actions[0].supported,false);
+});
+
+test('reads minecraft:dialog registry entries and ignores unrelated registries', () => {
+  const entries = readDialogRegistry({
+    id: 'minecraft:dialog',
+    entries: [
+      { key: 'minecraft:example', value: { type: 'compound', value: { title: { type: 'string', value: 'Example' } } } },
+      { key: 'trueduels:register', value: { type: 'compound', value: { title: { type: 'string', value: 'Kayıt ol' } } } }
+    ]
+  });
+  assert.equal(entries.length, 2);
+  assert.equal(entries[1].key, 'trueduels:register');
+  assert.equal(entries[1].index, 1);
+  assert.equal(readDialogRegistry({ id: 'minecraft:dimension_type', entries: [] }), null);
+});
+
+test('resolves a play-state Dialog registry holder using id plus one', () => {
+  const value = { type: 'compound', value: { title: { type: 'string', value: 'Kayıt ol' } } };
+  const registry = [{ index: 0, key: 'trueduels:register', value }];
+  assert.deepEqual(resolveDialogDefinition({ dialog: { dialogId: 1 } }, registry), value);
+});
+
+test('resolves inline Dialog NBT and inline object definitions', () => {
+  const tag = { type: 'compound', value: { title: { type: 'string', value: 'Inline' } } };
+  assert.deepEqual(resolveDialogDefinition({ dialog: tag }), tag);
+  const plain = { type: 'minecraft:multi_action', title: { text: 'Inline object' }, inputs: [] };
+  assert.deepEqual(resolveDialogDefinition({ dialog: plain }), plain);
+});
+
+test('reports unresolved Dialog registry references instead of rendering an empty form', () => {
+  assert.throws(
+    () => resolveDialogDefinition({ dialog: { dialogId: 4 } }, []),
+    /kayıtlı Dialog kimliği/
+  );
 });

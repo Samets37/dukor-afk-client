@@ -154,4 +154,59 @@ function buildDialogNbt(action, inputs, values) {
   return { type: 'compound', name: '', value: entries };
 }
 
-module.exports = { plainText, normalizeType, supportedAction, prepareDialogView, toNbtTag, buildDialogNbt };
+function isNbtTag(value) {
+  return Boolean(value && typeof value === 'object' &&
+    ['compound', 'list', 'string'].includes(value.type) &&
+    Object.prototype.hasOwnProperty.call(value, 'value'));
+}
+
+function readDialogRegistry(packet) {
+  const registryId = String(packet?.id ?? packet?.registry ?? '').toLowerCase();
+  if (registryId !== 'minecraft:dialog') return null;
+  const entries = Array.isArray(packet?.entries) ? packet.entries : [];
+  return entries.map((entry, index) => ({
+    index,
+    key: String(entry?.key ?? ''),
+    value: entry?.value ?? null
+  }));
+}
+
+function resolveDialogDefinition(packet, registryEntries = []) {
+  const holder = packet?.dialog ?? packet;
+  const inline = holder && typeof holder === 'object' && Object.prototype.hasOwnProperty.call(holder, 'data')
+    ? holder.data
+    : holder;
+
+  if (isNbtTag(inline)) return inline;
+
+  // Some protocol versions / wrappers expose inline dialog data as a plain object.
+  if (inline && typeof inline === 'object' &&
+      (inline.title !== undefined || inline.body !== undefined || inline.inputs !== undefined ||
+       (typeof inline.type === 'string' && inline.type.startsWith('minecraft:')))) {
+    return inline;
+  }
+
+  const rawId = typeof holder === 'number' || typeof holder === 'string'
+    ? holder
+    : (holder?.dialogId ?? holder?.dialog_id ?? holder?.id);
+
+  if (typeof rawId === 'string' && rawId.includes(':')) {
+    const entry = registryEntries.find(item => item.key === rawId);
+    if (entry?.value) return entry.value;
+  }
+
+  const referenceId = Number(rawId);
+  if (Number.isInteger(referenceId) && referenceId > 0) {
+    // registryEntryHolder encodes a registry reference as registry index + 1.
+    const entry = registryEntries[referenceId - 1];
+    if (entry?.value) return entry.value;
+    throw new Error('Sunucunun kayıtlı Dialog kimliği (' + referenceId + ') alındı ancak minecraft:dialog kaydı çözülemedi.');
+  }
+
+  throw new Error('Sunucu Dialog paketi ne satır içi form ne de çözülebilir bir kayıt kimliği içeriyor.');
+}
+
+module.exports = {
+  plainText, normalizeType, supportedAction, prepareDialogView, toNbtTag, buildDialogNbt,
+  isNbtTag, readDialogRegistry, resolveDialogDefinition
+};
