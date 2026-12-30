@@ -10,6 +10,40 @@ const { createSocksConnector } = require('./proxy-connector.cjs');
 const { normalizeVersion } = require('../core/version-catalog.cjs');
 const { simplifyChatMessage } = require('../core/chat-format.cjs');
 
+function describeKickReason(reason) {
+  if (reason == null) return 'Sunucu kick nedeni göndermedi.';
+  if (typeof reason === 'string') return simplifyChatMessage(reason);
+
+  // Modern protocol kick packets may expose a structured chat component,
+  // not a primitive string. Never coerce it to "[object Object]".
+  const readable = [];
+  const visit = value => {
+    if (typeof value === 'string') {
+      if (value.trim()) readable.push(simplifyChatMessage(value));
+      return;
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) visit(item);
+      return;
+    }
+    if (!value || typeof value !== 'object') return;
+    if (typeof value.text === 'string') visit(value.text);
+    if (typeof value.translate === 'string') visit(value.translate);
+    if (typeof value.keybind === 'string') visit(value.keybind);
+    if (typeof value.selector === 'string') visit(value.selector);
+    if (typeof value.score?.value === 'string') visit(value.score.value);
+    if (Array.isArray(value.with)) visit(value.with);
+    if (Array.isArray(value.extra)) visit(value.extra);
+  };
+  visit(reason);
+
+  let raw;
+  try { raw = JSON.stringify(reason); } catch { raw = String(reason); }
+  const text = [...new Set(readable)].join(' ').trim();
+  if (text) return raw && raw !== '{}' ? text + ' | raw=' + raw : text;
+  return 'Yapılandırılmış kick nedeni: ' + (raw || '[serialize edilemedi]');
+}
+
 class BotInstance extends EventEmitter {
   constructor(profile, { appDataPath }) {
     super();
@@ -121,7 +155,7 @@ class BotInstance extends EventEmitter {
     bot.once('login', () => {
       this._connecting = false;
       this.setStatus('logging-in');
-      this.log('Minecraft login handshake accepted.');
+      this.log('Minecraft login handshake accepted. Waiting for world spawn.');
     });
 
     bot.once('spawn', () => {
@@ -141,10 +175,16 @@ class BotInstance extends EventEmitter {
       this.emit('event', { type: 'chat', id: this.profile.id, message: simplifyChatMessage(message), at: new Date().toISOString() });
     });
 
-    bot.on('kicked', reason => {
-      const message = simplifyChatMessage(reason);
-      this.lastError = message || 'Sunucu tarafından bağlantı kapatıldı.';
-      this.log('Kicked: ' + this.lastError, 'warning');
+    bot.on('title', (title, type) => {
+      const text = simplifyChatMessage(title);
+      if (text) this.log('Server title (' + (type || 'title') + '): ' + text);
+    });
+
+    bot.on('kicked', (reason, loggedIn) => {
+      const message = describeKickReason(reason);
+      const phase = loggedIn ? 'login sonrası' : 'login aşamasında';
+      this.lastError = message;
+      this.log('Kicked (' + phase + '): ' + message, 'warning');
     });
 
     bot.on('error', error => {
@@ -281,7 +321,7 @@ class BotInstance extends EventEmitter {
       slot, name: item.name ?? 'item-' + (item.type ?? 'unknown'),
       displayName: item.displayName ?? item.name ?? 'Item',
       count: item.count ?? 1, type: item.type ?? null, metadata: item.metadata ?? 0
-    }) : ({ slot, name: '', displayName: 'Empty', count: 0, type: null, metadata: 0 }));
+    }) : ({ slot, name: '', displayName: 'Empty', count: 0, type: null, metadata: null }));
   }
 
   sendChat(message) {
@@ -314,4 +354,4 @@ class BotInstance extends EventEmitter {
   }
 }
 
-module.exports = { BotInstance };
+module.exports = { BotInstance, describeKickReason };
