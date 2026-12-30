@@ -302,3 +302,43 @@ input::placeholder, textarea::placeholder { color: #6e6e76; }
 @keyframes update-spin { 0%,100%{transform:rotate(0)} 50%{transform:rotate(100deg)} }
 @keyframes update-card-in { from{opacity:0;transform:translateY(9px) scale(.985)} to{opacity:1;transform:translateY(0) scale(1)} }
 @media (prefers-reduced-motion: reduce) { .update-card,.update-symbol span { animation:none !important; } }
+
+/* Server-provided Minecraft forms shown in the dedicated Screen tab */
+.screen-panel { height:100%; min-height:0; display:grid; grid-template-rows:auto minmax(0,1fr) auto; gap:12px; padding:14px; }
+.screen-panel-heading { min-height:32px; }
+.screen-heading-meta { display:flex; align-items:center; gap:8px; }
+.screen-state { display:inline-flex; align-items:center; min-height:23px; padding:0 9px; border:1px solid rgba(75,209,139,.25); border-radius:5px; background:rgba(75,209,139,.08); color:#8be4b0; font-size:8px; font-weight:850; letter-spacing:.7px; white-space:nowrap; }
+.screen-viewport { min-height:0; display:flex; align-items:center; justify-content:center; overflow:auto; padding:22px; border:1px solid rgba(255,255,255,.08); border-radius:9px; background:radial-gradient(ellipse at 50% 42%,rgba(83,63,45,.19),transparent 55%),linear-gradient(145deg,#111116,#17141a 55%,#0d0e12); }
+.screen-hidden { display:none !important; }
+.screen-empty { max-width:440px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:9px; text-align:center; color:var(--muted-2); }
+.screen-empty strong { color:#e5e5e8; font-size:13px; }
+.screen-empty span { max-width:370px; font-size:10px; line-height:1.6; }
+.screen-empty-icon { width:54px; height:54px; display:grid; place-items:center; margin-bottom:4px; border:1px solid rgba(var(--accent-rgb),.28); border-radius:13px; background:rgba(var(--accent-rgb),.09); color:var(--orange-2); font-size:25px; }
+.minecraft-screen { width:100%; display:flex; justify-content:center; }
+.minecraft-dialog-card { width:min(100%,590px); padding:8px; border:2px solid #55565a; background:#c5c5c5; color:#262626; box-shadow:inset 0 0 0 1px rgba(255,255,255,.6),0 18px 55px rgba(0,0,0,.42); }
+.minecraft-dialog-titlebar { position:relative; min-height:39px; display:flex; align-items:center; justify-content:center; margin:0 auto 10px; width:96%; border:2px solid #777; background:linear-gradient(#d7d7d7,#bcbcbc); box-shadow:inset 0 1px 0 #f1f1f1,0 2px 0 #888; color:#282828; }
+.minecraft-dialog-titlebar strong { max-width:80%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-family:Consolas,"Courier New",monospace; font-size:14px; font-weight:700; }
+.minecraft-dialog-emblem { position:absolute; left:10px; color:#98721e; font-size:17px; text-shadow:1px 1px #f5df8b; }
+.minecraft-dialog-inner { display:flex; flex-direction:column; gap:12px; padding:13px; border:2px solid #55555a; background:#252529; box-shadow:inset 0 1px 0 rgba(255,255,255,.08); }
+.minecraft-dialog-description { margin:0; padding:9px 10px; color:#ededed; text-align:center; white-space:pre-wrap; overflow-wrap:anywhere; font-family:Consolas,"Courier New",monospace; font-size:12px; line-height:1.35; }
+.minecraft-dialog-fields { display:flex; flex-direction:column; gap:11px; }
+.minecraft-dialog-field { display:flex; flex-direction:column; gap:5px; color:#3a3a3a; font-family:Consolas,"Courier New",monospace; font-size:12px; font-weight:700; }
+.minecraft-dialog-field input:not([type=checkbox]),.minecraft-dialog-field select,.minecraft-dialog-field textarea { width:100%; min-height:36px; padding:7px 9px; border:2px solid #858585; border-radius:0; outline:0; background:#171719; color:#f5f5f5; font-family:Consolas,"Courier New",monospace; font-size:12px; box-shadow:inset 0 2px 4px rgba(0,0,0,.55); }
+.minecraft-dialog-field input:focus,.minecraft-dialog-field select:focus,.minecraft-dialog-field textarea:focus { border-color:#e1e1e1; box-shadow:inset 0 2px 4px rgba(0,0,0,.55),0 0 0 1px #555; }
+.minecraft-dialog-field input[type=checkbox] { width:17px; height:17px; accent-color:#329b52; }
+.minecraft-dialog-field textarea { min-height:76px; resize:vertical; }
+.minecraft-dialog-actions { display:flex; flex-direction:column; gap:7px; margin-top:2px; }
+.minecraft-dialog-button { width:100%; min-height:35px; padding:5px 10px; border:2px solid #777; border-radius:0; background:linear-gradient(#d2d2d2,#b8b8b8); color:#292929; font-family:Consolas,"Courier New",monospace; font-size:12px; font-weight:700; cursor:pointer; box-shadow:inset 0 1px 0 rgba(255,255,255,.65); }
+.minecraft-dialog-button:hover:not(:disabled) { filter:brightness(1.08); }
+.minecraft-dialog-button:active:not(:disabled) { transform:translateY(1px); }
+.minecraft-dialog-button-primary { border-color:#13753a; background:linear-gradient(#3ec66d,#279a50); color:#fff; text-shadow:0 1px 1px rgba(0,0,0,.35); }
+.minecraft-dialog-button:disabled { opacity:.48; cursor:not-allowed; }
+.minecraft-dialog-unsupported { color:#ffe09a; font-size:10px; line-height:1.5; }
+.screen-footnote { margin:0; color:var(--muted-2); font-size:9px; line-height:1.5; }
+@media (max-width: 900px) {
+  .screen-viewport { padding:10px; }
+  .minecraft-dialog-card { max-width:100%; }
+  .screen-heading-meta { gap:5px; }
+}
+@media (prefers-reduced-motion: reduce) { .screen-panel,.minecraft-dialog-button { transition:none !important; } }
+

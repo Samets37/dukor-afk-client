@@ -38,9 +38,15 @@ function renderSelected() {
   $('#selected-connect-btn').classList.toggle('btn-danger-outline',!!(b&&b.status==='online')); $('#selected-connect-btn').classList.toggle('btn-primary',!(b&&b.status==='online'));
   $('#auto-home-toggle').disabled=!p; $('#auto-home-toggle').checked=!!(p&&p.autoHome); $('#inventory-account').textContent=p?p.username.toUpperCase():'HESAP SEÇİLMEDİ';
   $('#footer-status').replaceChildren(el('i','footer-dot'),document.createTextNode(p?(statusText(b&&b.status).toUpperCase()+' • '+p.host+':'+p.port):'BEKLENİYOR • Henüz bağlantı yok'));
-  $('.main-footer').classList.toggle('connected',!!(b&&b.status==='online')); renderStats(); renderQueueInfo(); renderWorldMap();
+  $('.main-footer').classList.toggle('connected',!!(b&&b.status==='online')); renderStats(); renderQueueInfo(); renderWorldMap(); if(state.page==='screen')renderCurrentScreen();
 }
-function selectAccount(id) { state.currentId=id; renderAccounts(); renderSelected(); renderChat(); renderInventory(); const pending=id?state.dialogs.get(id):null; if(pending)renderServerDialog(id,pending); else if($('#server-dialog').open)$('#server-dialog').close(); }
+function selectAccount(id) {
+  state.currentId=id;
+  renderAccounts();renderSelected();renderChat();renderInventory();
+  const pending=id?state.dialogs.get(id):null;
+  if(pending){if(state.page!=='screen')selectPage('screen');else renderServerDialog(id,pending);}
+  else if(state.page==='screen')renderScreenEmpty();
+}
 function appendChat(id,item) { if(!state.logs.has(id))state.logs.set(id,[]); const lines=state.logs.get(id); lines.push(item); if(lines.length>1200)lines.splice(0,lines.length-1200); if(id===state.currentId&&state.page==='chat') { const f=$('#chat-filter').value.trim().toLowerCase(); if(!f||String(item.message).toLowerCase().includes(f))appendChatNode(item); updateChatEmpty(); } }
 function appendChatNode(item) { const log=$('#chat-log'); const empty=log.querySelector('.empty-state'); if(empty)empty.remove(); const row=el('div','chat-line '+(item.level||'')); row.append(el('span','time',new Date(item.at||Date.now()).toLocaleTimeString('tr-TR')),document.createTextNode(item.message||'')); log.append(row); while(log.children.length>1200)log.firstElementChild.remove(); log.scrollTop=log.scrollHeight; }
 function renderChat() { const log=$('#chat-log'); log.replaceChildren(); const lines=state.logs.get(state.currentId)||[], f=$('#chat-filter').value.trim().toLowerCase(); lines.filter(x=>!f||String(x.message).toLowerCase().includes(f)).forEach(appendChatNode); updateChatEmpty(); }
@@ -90,39 +96,105 @@ function renderWorldMap() {
     $('#map-coords').textContent=b?.status==='online'?'Harita verisi yükleniyor':'Dünya bağlantısı bekleniyor';
   }
 }
+function renderScreenEmpty() {
+  const p=profile(), b=bot();
+  $('#server-screen-empty').classList.remove('screen-hidden');
+  $('#server-screen-view').classList.add('screen-hidden');
+  $('#server-screen-account').textContent=p?p.username.toUpperCase():'HESAP SEÇİLMEDİ';
+  $('#server-screen-status').textContent=!p?'HESAP SEÇİLMEDİ':b&&b.status==='online'?'EKRAN BEKLENİYOR':'BOT BAĞLI DEĞİL';
+  $('#server-dialog-inputs').replaceChildren();
+  $('#server-dialog-actions').replaceChildren();
+  $('#server-dialog-title').textContent='Sunucu doğrulaması';
+  $('#server-dialog-description').textContent='';
+  $('#server-dialog-hint').textContent=b&&b.status==='online'
+    ?'Sunucudan yeni bir giriş veya kayıt formu bekleniyor.'
+    :'Önce botu sunucuya bağla. Sunucunun gönderdiği desteklenen form burada açılır.';
+}
+function renderCurrentScreen() {
+  const pending=state.currentId?state.dialogs.get(state.currentId):null;
+  if(pending)renderServerDialog(state.currentId,pending);else renderScreenEmpty();
+}
 function renderServerDialog(id, dialog) {
   if(id!==state.currentId)return;
-  const modal=$('#server-dialog');if(!modal)return;
+  $('#server-screen-empty').classList.add('screen-hidden');
+  $('#server-screen-view').classList.remove('screen-hidden');
+  $('#server-screen-account').textContent=profile(id)?.username?.toUpperCase()||'SEÇİLİ HESAP';
+  $('#server-screen-status').textContent='FORM AKTİF';
   $('#server-dialog-title').textContent=dialog.title||'Sunucu doğrulaması';
-  $('#server-dialog-description').textContent=dialog.body||'Sunucunun gönderdiği doğrulama formunu doldur.';
-  $('#server-dialog-inputs').replaceChildren();
+  const description=$('#server-dialog-description');
+  description.textContent=dialog.body||'Sunucunun gönderdiği doğrulama formunu doldur.';
+  description.classList.toggle('screen-hidden',!description.textContent.trim());
+  const fields=$('#server-dialog-inputs');
+  fields.replaceChildren();
   for(const field of dialog.inputs||[]) {
-    const wrapper=el('label','server-dialog-field');wrapper.append(el('span','',field.label||field.key));
+    const wrapper=el('label','minecraft-dialog-field');
+    wrapper.append(el('span','',field.label||field.key));
     let input;
-    if(field.type==='boolean'){input=document.createElement('input');input.type='checkbox';input.checked=Boolean(field.initial);}
-    else if(field.type==='single_option'&&field.options?.length){input=document.createElement('select');for(const option of field.options){const opt=el('option','',option.label||option.value);opt.value=option.value;input.append(opt);}if(field.initial!==undefined)input.value=String(field.initial);}
-    else if(field.type==='number_range'){input=document.createElement('input');input.type='number';input.min=String(field.min);input.max=String(field.max);input.step=String(field.step);input.value=String(field.initial??field.min);}
-    else if(field.type==='text'&&field.multiline){input=document.createElement('textarea');input.rows=Math.min(5,field.maxLines||3);input.maxLength=field.maxLength||2048;input.value=String(field.initial??'');}
-    else if(field.type==='text'){input=document.createElement('input');const fieldName=field.key+' '+field.label;const isPassword=/pass|şifre|parola|password/i.test(fieldName);const isEmail=!isPassword&&/e-?posta|email|mail/i.test(fieldName);input.type=isPassword?'password':isEmail?'email':'text';input.maxLength=field.maxLength||128;input.autocomplete=isPassword?'new-password':isEmail?'email':'off';input.value=String(field.initial??'');}
-    else {wrapper.append(el('small','server-dialog-unsupported','Bu alan türü henüz desteklenmiyor: '+field.type));$('#server-dialog-inputs').append(wrapper);continue;}
-    input.dataset.dialogKey=field.key;input.dataset.dialogType=field.type;wrapper.append(input);$('#server-dialog-inputs').append(wrapper);
+    if(field.type==='boolean') {
+      input=document.createElement('input');input.type='checkbox';input.checked=Boolean(field.initial);
+    } else if(field.type==='single_option'&&field.options?.length) {
+      input=document.createElement('select');
+      for(const option of field.options){const opt=el('option','',option.label||option.value);opt.value=option.value;input.append(opt);}
+      if(field.initial!==undefined)input.value=String(field.initial);
+    } else if(field.type==='number_range') {
+      input=document.createElement('input');input.type='number';input.min=String(field.min);input.max=String(field.max);input.step=String(field.step);input.value=String(field.initial??field.min);
+    } else if(field.type==='text'&&field.multiline) {
+      input=document.createElement('textarea');input.rows=Math.min(5,field.maxLines||3);input.maxLength=field.maxLength||2048;input.value=String(field.initial??'');
+    } else if(field.type==='text') {
+      input=document.createElement('input');
+      const fieldName=field.key+' '+field.label;
+      const isPassword=/pass|şifre|parola|password/i.test(fieldName);
+      const isEmail=!isPassword&&/e-?posta|email|mail/i.test(fieldName);
+      input.type=isPassword?'password':isEmail?'email':'text';
+      input.maxLength=field.maxLength||128;
+      input.autocomplete=isPassword?'new-password':isEmail?'email':'off';
+      input.placeholder=isPassword?'Şifreni gir':isEmail?'E-posta adresini gir':'';
+      input.value=String(field.initial??'');
+    } else {
+      wrapper.append(el('small','minecraft-dialog-unsupported','Bu alan türü henüz desteklenmiyor: '+field.type));
+      fields.append(wrapper);
+      continue;
+    }
+    input.dataset.dialogKey=field.key;
+    input.dataset.dialogType=field.type;
+    wrapper.append(input);
+    fields.append(wrapper);
   }
-  const actions=$('#server-dialog-actions');actions.replaceChildren();
+  const actions=$('#server-dialog-actions');
+  actions.replaceChildren();
   (dialog.actions||[]).forEach((action,index)=>{
-    const button=el('button','btn '+(index===0?'btn-primary':'btn-secondary'),action.label||'Devam');button.type='button';button.disabled=!action.supported;
-    if(!action.supported)button.title='Bu doğrulama düğmesi henüz desteklenmiyor.';
+    const positive=index===dialog.actions.length-1||/kayıt|register|giriş|login|devam|onay|submit|confirm|evet|yes/i.test(action.label||'');
+    const button=el('button','minecraft-dialog-button '+(positive?'minecraft-dialog-button-primary':''),action.label||'Devam');
+    button.type='button';
+    button.disabled=!action.supported;
+    if(!action.supported)button.title='Bu sunucu düğme türü henüz desteklenmiyor.';
     button.onclick=async()=>{
-      const values={};$('#server-dialog-inputs').querySelectorAll('[data-dialog-key]').forEach(input=>{const key=input.dataset.dialogKey,type=input.dataset.dialogType;values[key]=type==='boolean'?input.checked:type==='number_range'?Number(input.value):input.value;});
-      const result=await invoke(()=>window.dukor.submitDialog(id,index,values),'Doğrulama yanıtı sunucuya gönderildi.');
-      if(result&&dialog.afterAction!=='none')modal.close();
+      if(button.disabled)return;
+      button.disabled=true;
+      const values={};
+      fields.querySelectorAll('[data-dialog-key]').forEach(input=>{
+        const key=input.dataset.dialogKey,type=input.dataset.dialogType;
+        values[key]=type==='boolean'?input.checked:type==='number_range'?Number(input.value):input.value;
+      });
+      const result=await invoke(()=>window.dukor.submitDialog(id,index,values),'Form yanıtı sunucuya gönderildi.');
+      if(!result)button.disabled=false;
     };
     actions.append(button);
   });
-  if(!actions.children.length)actions.append(el('span','fine-print','Sunucudan gelen form türü henüz desteklenmiyor.'));
-  $('#server-dialog-hint').textContent='Girdiğin bilgiler bu oturum için kullanılır; Dukor bunları kaydetmez.';
-  if(!modal.open)modal.showModal();
+  if(!actions.children.length)actions.append(el('span','minecraft-dialog-unsupported','Sunucudan tıklanabilir bir işlem alınamadı.'));
+  $('#server-dialog-hint').textContent='Bilgiler yalnızca seçtiğin sunucu düğmesine bastığında gönderilir. DUKOR şifre veya e-posta bilgilerini saklamaz.';
 }
-function selectPage(page) { state.page=page;$$('.tab').forEach(x=>x.classList.toggle('active',x.dataset.page===page));$$('.page').forEach(x=>x.classList.toggle('active',x.id==='page-'+page));moveTabIndicator();if(page==='chat')renderChat();if(page==='inventory')refreshInventory();if(page==='stats')renderStats();if(page==='automation')renderWorldMap(); }
+function selectPage(page) {
+  state.page=page;
+  $('.tab').forEach(x=>x.classList.toggle('active',x.dataset.page===page));
+  $('.page').forEach(x=>x.classList.toggle('active',x.id==='page-'+page));
+  moveTabIndicator();
+  if(page==='chat')renderChat();
+  if(page==='screen')renderCurrentScreen();
+  if(page==='inventory')refreshInventory();
+  if(page==='stats')renderStats();
+  if(page==='automation')renderWorldMap();
+}
 async function refreshInventory() { if(!profile()){state.inventory=[];renderInventory();return;} const rows=await invoke(()=>window.dukor.inventory(state.currentId)); if(rows){state.inventory=rows;renderInventory();} }
 function fillVersions() { const select=$('#profile-version'); select.replaceChildren(); VERSION_OPTIONS.forEach(v=>{const label=v==='auto'?'Otomatik algılama':(v.startsWith('26.')&&v!=='26.1'?v+' • deneysel 26.x motoru':v);const o=el('option','',label);o.value=v;select.append(o);}); }
 function openProfileDialog(p=null) {
@@ -199,8 +271,16 @@ async function handleEvent(evt) {
   if(evt.type==='log'||evt.type==='chat'){appendChat(evt.id,evt);return;}
   if(evt.type==='inventory'){if(evt.id===state.currentId){state.inventory=evt.items||[];renderInventory();}return;}
   if(evt.type==='minimap'){const current=state.bots.get(evt.id)||{};current.miniMap=evt.map||null;state.bots.set(evt.id,current);if(evt.id===state.currentId)renderWorldMap();return;}
-  if(evt.type==='server-dialog'){state.dialogs.set(evt.id,evt.dialog);renderServerDialog(evt.id,evt.dialog);return;}
-  if(evt.type==='dialog-close'){state.dialogs.delete(evt.id);if(evt.id===state.currentId&&$('#server-dialog').open)$('#server-dialog').close();return;}
+  if(evt.type==='server-dialog'){
+    state.dialogs.set(evt.id,evt.dialog);
+    if(evt.id===state.currentId)selectPage('screen');
+    return;
+  }
+  if(evt.type==='dialog-close'){
+    state.dialogs.delete(evt.id);
+    if(evt.id===state.currentId)renderScreenEmpty();
+    return;
+  }
   if(evt.type==='server-dialog-error'){if(evt.id===state.currentId)toast(evt.message||'Sunucu formu okunamadı.','error');return;}
   if(evt.type==='msa-code'){state.authUrl=evt.verificationUri;$('#device-code').textContent=evt.userCode||'--------';$('#msa-url').textContent=evt.verificationUri||'';$('#msa-dialog').showModal();}
 }
@@ -233,11 +313,11 @@ function wire() {
   $('#connect-all-btn').onclick=async()=>{if(!state.profiles.length){toast('Önce hesap ekle.');return;}await invoke(()=>window.dukor.connectAll(),'Toplu bağlanma kuyruğa alındı.');};
   $('#account-list').addEventListener('click',async e=>{const b=e.target.closest('button[data-action]');if(!b)return;if(b.dataset.action==='edit')openProfileDialog(profile(b.dataset.id));else await toggleConnection(b.dataset.id);});
   $('#selected-connect-btn').onclick=()=>state.currentId&&toggleConnection(state.currentId);
-  $('#selected-delete-btn').onclick=async()=>{const p=profile();if(!p||!confirm(p.username+' hesabını silmek istiyor musun?'))return;const ok=await invoke(()=>window.dukor.deleteProfile(p.id),'Hesap silindi.');if(ok!==null){state.profiles=state.profiles.filter(x=>x.id!==p.id);state.bots.delete(p.id);state.logs.delete(p.id);selectAccount(state.profiles[0]?.id||null);}};
+  $('#selected-delete-btn').onclick=async()=>{const p=profile();if(!p||!confirm(p.username+' hesabını silmek istiyor musun?'))return;const ok=await invoke(()=>window.dukor.deleteProfile(p.id),'Hesap silindi.');if(ok!==null){state.profiles=state.profiles.filter(x=>x.id!==p.id);state.bots.delete(p.id);state.logs.delete(p.id);state.dialogs.delete(p.id);selectAccount(state.profiles[0]?.id||null);}};
   $('#auto-home-toggle').onchange=async e=>{const p=profile();if(!p)return;const saved=await invoke(()=>window.dukor.saveProfile({...p,autoHome:e.target.checked}));if(saved){const i=state.profiles.findIndex(x=>x.id===saved.id);if(i>=0)state.profiles[i]=saved;renderAccounts();}};
   $('#tpa-btn').onclick=()=>{const target=$('#player-target').value.trim();if(!target){toast('TPA için oyuncu adı yaz.');return;}sendQuick('/tpa '+target);};
   $('#sethome-btn').onclick=()=>sendQuick('/sethome');$('#home-btn').onclick=()=>sendQuick('/home');
-  $$('.tab').forEach(x=>x.onclick=()=>selectPage(x.dataset.page));window.addEventListener('resize',moveTabIndicator);$('#server-dialog-dismiss').onclick=()=>$('#server-dialog').close();$('#server-dialog-form').onsubmit=e=>e.preventDefault();
+  $('.tab').forEach(x=>x.onclick=()=>selectPage(x.dataset.page));window.addEventListener('resize',moveTabIndicator);
   $('#chat-form').onsubmit=async e=>{e.preventDefault();const msg=$('#chat-input').value.trim();if(!msg||!state.currentId)return;const sent=await invoke(()=>window.dukor.send(state.currentId,msg));if(sent!==null)$('#chat-input').value='';};
   $('#send-all-btn').onclick=async()=>{const msg=$('#chat-input').value.trim();if(!msg){toast('Önce mesaj yaz.');return;}const result=await invoke(()=>window.dukor.sendAll(msg),'Bağlı hesaplara gönderildi.');if(result)$('#chat-input').value='';};
   $('#chat-filter').oninput=renderChat;$('#clear-chat-btn').onclick=()=>{state.logs.set(state.currentId,[]);renderChat();};
