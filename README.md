@@ -74,3 +74,5 @@ Scripts are parsed through a fixed allow-list; arbitrary JavaScript, shell comma
 - assets/: Dukor SVG logo
 - tests/: Node built-in unit tests
 - .github/workflows/: Windows portable EXE build and artifact workflow
+
+BU PROJE BİR TÜRK TARAFINDAN YAPILMIŞTIR PROGRAM TAMAMEN HELALDİR GÜVENLE İNDİREBİLİRSİNİZ
