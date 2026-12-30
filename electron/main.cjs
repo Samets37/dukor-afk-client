@@ -16,7 +16,6 @@ let isQuitting = false;
 let profileStore = null;
 let secureStore = null;
 let botManager = null;
-let isQuitting = false;
 
 function sendToRenderer(event) {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('dukor:event', event);
@@ -41,7 +40,6 @@ function assertProfileInput(profile) {
   }
 }
 
-async 
 function showDukorWindow() {
   if (!mainWindow) { createWindow(); }
   if (mainWindow) {
@@ -54,14 +52,10 @@ function showDukorWindow() {
 
 function setupDukorAutoUpdater() {
   if (!app.isPackaged) return;
-  // Private GitHub releases need a read-only token on the user's machine.
-  // The token is never embedded in the installer or written to logs.
-  const token = process.env.DUKOR_GITHUB_TOKEN || process.env.GH_TOKEN || '';
-  if (token) {
-    autoUpdater.requestHeaders = { Authorization: 'Bearer ' + token };
-  }
+  // Releases are public, so the installed client needs no embedded access token.
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.allowDowngrade = false;
   autoUpdater.on('checking-for-update', () => console.log('[DUKOR] GitHub updates checking.'));
   autoUpdater.on('update-available', info => {
     console.log('[DUKOR] Update available:', info.version);
@@ -69,15 +63,11 @@ function setupDukorAutoUpdater() {
   });
   autoUpdater.on('update-not-available', () => console.log('[DUKOR] App is up to date.'));
   autoUpdater.on('update-downloaded', info => {
-    console.log('[DUKOR] Update downloaded:', info.version, 'It will install when the app quits.');
-    try { tray?.displayBalloon({ title: 'DUKOR güncellemesi hazır', content: 'Güncelleme indirildi. Uygulamadan tamamen çıkınca kurulacak.' }); } catch {}
+    console.log('[DUKOR] Update downloaded:', info.version);
+    try { tray?.displayBalloon({ title: 'DUKOR güncellemesi hazır', content: 'Güncelleme, uygulamadan tamamen çıkınca kurulacak.' }); } catch {}
   });
-  autoUpdater.on('error', error => {
-    console.warn('[DUKOR] Update check failed:', error?.message || 'Unknown error');
-  });
-  autoUpdater.checkForUpdates().catch(error => {
-    console.warn('[DUKOR] Update check failed:', error?.message || 'Unknown error');
-  });
+  autoUpdater.on('error', error => console.warn('[DUKOR] Update check failed:', error?.message || 'Unknown error'));
+  autoUpdater.checkForUpdates().catch(error => console.warn('[DUKOR] Update check failed:', error?.message || 'Unknown error'));
 }
 
 function createDukorTray() {
@@ -94,7 +84,7 @@ function createDukorTray() {
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: "Dukor'u Aç", click: showDukorWindow },
     { type: 'separator' },
-    { label: 'Tamamen Kapat', click: () => { isQuitting = true; app.quit(); } }
+    { label: 'Tamamen Kapat', click: () => app.quit() }
   ]));
   tray.on('click', showDukorWindow);
   tray.on('double-click', showDukorWindow);
@@ -109,6 +99,7 @@ function createWindow() {
     frame: false,
     show: false,
     backgroundColor: '#111113',
+    icon: path.join(__dirname, '..', 'assets', 'dukor-logo.ico'),
     title: 'Dukor',
     autoHideMenuBar: true,
     webPreferences: {
@@ -122,8 +113,7 @@ function createWindow() {
 
   mainWindow.once('ready-to-show', () => mainWindow.show());
   mainWindow.on('closed', () => { mainWindow = null; });
-  await
-    mainWindow.on('close', (event) => {
+  mainWindow.on('close', (event) => {
       if (!isQuitting) {
         event.preventDefault();
         mainWindow.hide();
@@ -221,6 +211,16 @@ function registerIpc() {
     const clean = {};
     if (settings.backgroundOverlay !== undefined) clean.backgroundOverlay = Math.max(0, Math.min(0.95, Number(settings.backgroundOverlay)));
     if (settings.connectGapMs !== undefined) clean.connectGapMs = Math.max(250, Math.min(15000, Number(settings.connectGapMs)));
+    if (settings.queueWaitMinutes !== undefined) {
+      const minutes = Number(settings.queueWaitMinutes);
+      if (!Number.isInteger(minutes) || minutes < 0 || minutes > 1440) throw new Error('Kuyruk bekleme süresi 0–1440 dakika arasında olmalı.');
+      clean.queueWaitMinutes = minutes;
+    }
+    if (settings.accentColor !== undefined) {
+      const color = String(settings.accentColor);
+      if (!/^#[0-9a-f]{6}$/i.test(color)) throw new Error('Tema rengi geçersiz.');
+      clean.accentColor = color.toLowerCase();
+    }
     return profileStore.saveSettings(clean);
   });
 
@@ -283,6 +283,8 @@ app.on('before-quit', event => {
   if (isQuitting || !botManager) return;
   event.preventDefault();
   isQuitting = true;
+  try { tray?.destroy(); } catch {}
+  tray = null;
   botManager.shutdown().finally(() => app.quit());
 });
 
