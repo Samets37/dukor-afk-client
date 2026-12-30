@@ -179,28 +179,37 @@ function resolveDialogDefinition(packet, registryEntries = []) {
 
   if (isNbtTag(inline)) return inline;
 
-  // Some protocol versions / wrappers expose inline dialog data as a plain object.
+  // Configuration packets can carry an inline definition or an object wrapper.
   if (inline && typeof inline === 'object' &&
       (inline.title !== undefined || inline.body !== undefined || inline.inputs !== undefined ||
        (typeof inline.type === 'string' && inline.type.startsWith('minecraft:')))) {
     return inline;
   }
 
-  const rawId = typeof holder === 'number' || typeof holder === 'string'
-    ? holder
-    : (holder?.dialogId ?? holder?.dialog_id ?? holder?.id);
-
-  if (typeof rawId === 'string' && rawId.includes(':')) {
-    const entry = registryEntries.find(item => item.key === rawId);
+  // minecraft-protocol decodes registryEntryHolder as { dialog: zeroBasedIndex }.
+  // The registry index is already zero-based, so it must not be decremented again.
+  const directReference = holder && typeof holder === 'object' ? holder.dialog : holder;
+  if (typeof directReference === 'string' && directReference.includes(':')) {
+    const entry = registryEntries.find(item => item.key === directReference);
     if (entry?.value) return entry.value;
   }
-
-  const referenceId = Number(rawId);
-  if (Number.isInteger(referenceId) && referenceId > 0) {
-    // registryEntryHolder encodes a registry reference as registry index + 1.
-    const entry = registryEntries[referenceId - 1];
+  if (Number.isInteger(directReference) && directReference >= 0) {
+    const entry = registryEntries[directReference];
     if (entry?.value) return entry.value;
-    throw new Error('Sunucunun kayıtlı Dialog kimliği (' + referenceId + ') alındı ancak minecraft:dialog kaydı çözülemedi.');
+    throw new Error('Sunucunun kayıtlı Dialog kaydı (' + directReference + ') minecraft:dialog listesinde bulunamadı.');
+  }
+
+  // Backward-compatible wrappers used by older protocol adapters.
+  const legacyId = holder?.dialogId ?? holder?.dialog_id ?? holder?.id;
+  if (typeof legacyId === 'string' && legacyId.includes(':')) {
+    const entry = registryEntries.find(item => item.key === legacyId);
+    if (entry?.value) return entry.value;
+  }
+  const legacyReference = Number(legacyId);
+  if (Number.isInteger(legacyReference) && legacyReference > 0) {
+    const entry = registryEntries[legacyReference - 1];
+    if (entry?.value) return entry.value;
+    throw new Error('Sunucunun kayıtlı Dialog kimliği (' + legacyReference + ') çözülemedi.');
   }
 
   throw new Error('Sunucu Dialog paketi ne satır içi form ne de çözülebilir bir kayıt kimliği içeriyor.');

@@ -46,10 +46,21 @@ test('reads minecraft:dialog registry entries and ignores unrelated registries',
   assert.equal(readDialogRegistry({ id: 'minecraft:dimension_type', entries: [] }), null);
 });
 
-test('resolves a play-state Dialog registry holder using id plus one', () => {
+test('resolves play-state Dialog registryEntryHolder indices as zero-based references', () => {
+  const first = { type: 'compound', value: { title: { type: 'string', value: 'İlk kayıt formu' } } };
+  const second = { type: 'compound', value: { title: { type: 'string', value: 'İkinci kayıt formu' } } };
+  const registry = [
+    { index: 0, key: 'teqsmp:register', value: first },
+    { index: 1, key: 'trueduels:register', value: second }
+  ];
+  assert.deepEqual(resolveDialogDefinition({ dialog: { dialog: 0 } }, registry), first);
+  assert.deepEqual(resolveDialogDefinition({ dialog: { dialog: 1 } }, registry), second);
+});
+
+test('resolves a namespaced Dialog registry key from a protocol holder', () => {
   const value = { type: 'compound', value: { title: { type: 'string', value: 'Kayıt ol' } } };
-  const registry = [{ index: 0, key: 'trueduels:register', value }];
-  assert.deepEqual(resolveDialogDefinition({ dialog: { dialogId: 1 } }, registry), value);
+  const registry = [{ index: 0, key: 'teqsmp:register', value }];
+  assert.deepEqual(resolveDialogDefinition({ dialog: { dialog: 'teqsmp:register' } }, registry), value);
 });
 
 test('resolves inline Dialog NBT and inline object definitions', () => {
@@ -62,6 +73,6 @@ test('resolves inline Dialog NBT and inline object definitions', () => {
 test('reports unresolved Dialog registry references instead of rendering an empty form', () => {
   assert.throws(
     () => resolveDialogDefinition({ dialog: { dialogId: 4 } }, []),
-    /kayıtlı Dialog kimliği/
+    /kayıtlı Dialog/
   );
 });

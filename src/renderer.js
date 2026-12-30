@@ -1,4 +1,4 @@
-const VERSION_OPTIONS = ['auto','1.8.9','1.12.2','1.16.5','1.18.2','1.20.1','1.20.4','1.21.1','1.21.4','1.21.11','26.1','26.2','26.3','26.4','26.4.1'];
+const VERSION_OPTIONS = ['auto','1.8.9','1.12.2','1.16.5','1.18.2','1.20.1','1.20.4','1.21.1','1.21.4','1.21.6','1.21.11','26.1','26.2','26.3','26.4','26.4.1'];
 const state = { profiles: [], bots: new Map(), logs: new Map(), inventory: [], dialogs: new Map(), currentId: null, page: 'chat', settings: {backgroundOverlay:0.72,connectGapMs:1400,accentColor:'#ff6a00',queueWaitMinutes:120}, secureStorageAvailable:false, authUrl:null };
 const $ = s => document.querySelector(s);
 const $$ = s => Array.from(document.querySelectorAll(s));

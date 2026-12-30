@@ -15,7 +15,7 @@ test('rejects malformed version input', () => {
   assert.throws(() => normalizeVersion('latest-26'), /Sürüm biçimi/);
 });
 test('catalog includes requested versions', () => {
-  for (const version of ['1.8.9','1.12.2','1.16.5','1.18.2','1.20.1','1.21.11','26.1','26.4.1']) {
+  for (const version of ['1.8.9','1.12.2','1.16.5','1.18.2','1.20.1','1.21.6','1.21.11','26.1','26.4.1']) {
     assert.ok(COMMON_VERSIONS.includes(version));
   }
 });

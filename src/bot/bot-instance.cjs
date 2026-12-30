@@ -57,6 +57,8 @@ class BotInstance extends EventEmitter {
     this._connecting = false;
     this._spawned = false;
     this._serverKickedBeforeSpawn = false;
+    this._connectionTimedOut = false;
+    this.connectionTimer = null;
     this._loginAcceptedAt = null;
     this.queueStartedAt = null;
     this.queuePosition = null;
@@ -111,6 +113,8 @@ class BotInstance extends EventEmitter {
     this.queuePosition = null;
     this.clearQueueWaitTimer();
     this.manualDisconnect = false;
+    this._connectionTimedOut = false;
+    this.clearConnectionTimer();
     if (this._connecting || this.status === 'online') return;
     if (this.reconnectTimer) { clearTimeout(this.reconnectTimer); this.reconnectTimer = null; }
     this._connecting = true;
@@ -165,7 +169,9 @@ class BotInstance extends EventEmitter {
       const mineflayerEngine = engineForVersion(version);
       this.bot = mineflayerEngine.createBot(options);
       this.attachEvents(this.bot);
+      this.startConnectionTimer(this.bot);
     } catch (error) {
+      this.clearConnectionTimer();
       this._connecting = false;
       this.lastError = this.friendlyError(error);
       this.log(this.lastError, 'error');
@@ -174,8 +180,29 @@ class BotInstance extends EventEmitter {
     }
   }
 
+  clearConnectionTimer() {
+    if (this.connectionTimer) clearTimeout(this.connectionTimer);
+    this.connectionTimer = null;
+  }
+
+  startConnectionTimer(bot) {
+    this.clearConnectionTimer();
+    this.connectionTimer = setTimeout(() => {
+      if (this.bot !== bot || this._spawned || this.status !== 'connecting' || this.activeDialog) return;
+      this._connectionTimedOut = true;
+      this.manualDisconnect = true;
+      this._connecting = false;
+      this.lastError = 'Sunucu 60 saniye içinde Minecraft giriş aşamasına geçmedi. Sunucu sürümünü, adresini ve bağlantı günlüklerini kontrol et.';
+      this.log(this.lastError, 'error');
+      this.setStatus('error');
+      try { bot.quit('Dukor connection handshake timeout'); }
+      catch { try { bot._client?.end(); } catch { /* socket may already be closed */ } }
+    }, 60000);
+  }
+
   attachEvents(bot) {
     bot.once('login', () => {
+      this.clearConnectionTimer();
       this._connecting = false;
       this._loginAcceptedAt = Date.now();
       this.queueStartedAt = this._loginAcceptedAt;
@@ -186,6 +213,7 @@ class BotInstance extends EventEmitter {
     });
 
     bot.once('spawn', () => {
+      this.clearConnectionTimer();
       this._connecting = false;
       this._spawned = true;
       this.clearQueueWaitTimer();
@@ -218,9 +246,21 @@ class BotInstance extends EventEmitter {
 
     bot.on('bossBar', data => this.updateQueuePosition(data?.title ?? data));
 
-    // Dialog definitions can be sent inline or referenced by the minecraft:dialog registry.
+    // Log only protocol packet names and states, never packet contents or credentials.
+    const importantPackets = new Set([
+      'success', 'login', 'finish_configuration', 'registry_data',
+      'show_dialog', 'clear_dialog', 'disconnect', 'kick_disconnect',
+      'code_of_conduct', 'cookie_request'
+    ]);
+    bot._client?.on('packet', (_packet, meta) => {
+      const packetName = String(meta?.name ?? '');
+      if (importantPackets.has(packetName)) {
+        this.log('Minecraft protokolü [' + String(meta?.state ?? bot._client?.state ?? 'bilinmiyor') + ']: ' + packetName, 'system');
+      }
+    });
+
+    // Dialog definitions can be inline or referenced by minecraft:dialog registry IDs.
     bot._client?.on('registry_data', packet => this.handleDialogRegistry(packet));
-    // Dedicated Dialog packets bypass the chat stream entirely.
     bot._client?.on('show_dialog', packet => this.handleServerDialog(packet));
     bot._client?.on('clear_dialog', () => this.clearServerDialog());
 
@@ -245,6 +285,8 @@ class BotInstance extends EventEmitter {
       // Reconnecting after login but before spawn may restart a legitimate server queue.
       const endedBeforeSpawn = Boolean(this._loginAcceptedAt && !this._spawned);
       const wasManualDisconnect = this.manualDisconnect;
+      const endedByConnectionTimeout = this._connectionTimedOut;
+      this.clearConnectionTimer();
       this._serverKickedBeforeSpawn = false;
       this.clearQueueWaitTimer();
       this._loginAcceptedAt = null;
@@ -257,7 +299,9 @@ class BotInstance extends EventEmitter {
       this.log('Disconnected' + (reason ? ': ' + simplifyChatMessage(reason) : '.'), 'warning');
       this.bot = null;
       this.startedAt = null;
-      this.setStatus('offline');
+      this._connectionTimedOut = false;
+      this.setStatus(endedByConnectionTimeout ? 'error' : 'offline');
+      if (endedByConnectionTimeout) return;
       if (endedBeforeSpawn && !wasManualDisconnect) {
         this.log('Automatic reconnect paused because the server connection ended before world spawn. Reconnecting automatically could reset the queue; reconnect manually after checking the server message.', 'warning');
       } else {
@@ -276,6 +320,12 @@ class BotInstance extends EventEmitter {
 
   handleServerDialog(packet) {
     try {
+      if (this.status === 'connecting') {
+        this.clearConnectionTimer();
+        this._connecting = false;
+        this.setStatus('logging-in');
+        this.log('Sunucu kayıt/doğrulama ekranı gönderdi; yanıt bekleniyor.', 'system');
+      }
       const candidate = resolveDialogDefinition(packet, this.dialogRegistryEntries);
       const dialog = isNbtTag(candidate) ? nbt.simplify(candidate) : candidate;
       const view = prepareDialogView(dialog);
@@ -441,6 +491,7 @@ class BotInstance extends EventEmitter {
   }
 
   stopTimers() {
+    this.clearConnectionTimer();
     this.clearQueueWaitTimer();
     if(this.mapTimer)clearInterval(this.mapTimer);
     this.mapTimer=null;this.miniMap=null;this.miniMapSignature='';
