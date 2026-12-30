@@ -186,8 +186,8 @@ function renderServerDialog(id, dialog) {
 }
 function selectPage(page) {
   state.page=page;
-  $('.tab').forEach(x=>x.classList.toggle('active',x.dataset.page===page));
-  $('.page').forEach(x=>x.classList.toggle('active',x.id==='page-'+page));
+  $$('.tab').forEach(x=>x.classList.toggle('active',x.dataset.page===page));
+  $$('.page').forEach(x=>x.classList.toggle('active',x.id==='page-'+page));
   moveTabIndicator();
   if(page==='chat')renderChat();
   if(page==='screen')renderCurrentScreen();
@@ -317,7 +317,7 @@ function wire() {
   $('#auto-home-toggle').onchange=async e=>{const p=profile();if(!p)return;const saved=await invoke(()=>window.dukor.saveProfile({...p,autoHome:e.target.checked}));if(saved){const i=state.profiles.findIndex(x=>x.id===saved.id);if(i>=0)state.profiles[i]=saved;renderAccounts();}};
   $('#tpa-btn').onclick=()=>{const target=$('#player-target').value.trim();if(!target){toast('TPA için oyuncu adı yaz.');return;}sendQuick('/tpa '+target);};
   $('#sethome-btn').onclick=()=>sendQuick('/sethome');$('#home-btn').onclick=()=>sendQuick('/home');
-  $('.tab').forEach(x=>x.onclick=()=>selectPage(x.dataset.page));window.addEventListener('resize',moveTabIndicator);
+  $$('.tab').forEach(x=>x.onclick=()=>selectPage(x.dataset.page));window.addEventListener('resize',moveTabIndicator);
   $('#chat-form').onsubmit=async e=>{e.preventDefault();const msg=$('#chat-input').value.trim();if(!msg||!state.currentId)return;const sent=await invoke(()=>window.dukor.send(state.currentId,msg));if(sent!==null)$('#chat-input').value='';};
   $('#send-all-btn').onclick=async()=>{const msg=$('#chat-input').value.trim();if(!msg){toast('Önce mesaj yaz.');return;}const result=await invoke(()=>window.dukor.sendAll(msg),'Bağlı hesaplara gönderildi.');if(result)$('#chat-input').value='';};
   $('#chat-filter').oninput=renderChat;$('#clear-chat-btn').onclick=()=>{state.logs.set(state.currentId,[]);renderChat();};
