@@ -21,6 +21,7 @@ let startupRendererReady = false;
 let pendingStartupEvent = null;
 let startupUpdateInfo = null;
 let updateDownloadStarted = false;
+let updateInstallStarting = false;
 
 function sendToRenderer(event) {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('dukor:event', event);
@@ -102,9 +103,20 @@ function setupDukorAutoUpdater() {
   autoUpdater.on('update-downloaded', info => {
     updateDownloadStarted = false;
     sendStartupEvent({ type: 'update-downloaded', version: info?.version || startupUpdateInfo?.version || '' });
-    setTimeout(() => {
-      try { autoUpdater.quitAndInstall(true, true); }
-      catch (error) { sendStartupEvent({ type: 'update-error', message: error?.message || 'Güncelleme kurulumu başlatılamadı.' }); }
+    setTimeout(async () => {
+      try {
+        if (botManager) await botManager.shutdown();
+        updateInstallStarting = true;
+        isQuitting = true;
+        try { tray?.destroy(); } catch {}
+        tray = null;
+        autoUpdater.quitAndInstall(true, true);
+      } catch (error) {
+        updateInstallStarting = false;
+        isQuitting = false;
+        try { createDukorTray(); } catch {}
+        sendStartupEvent({ type: 'update-error', message: error?.message || 'Güncelleme kurulumu başlatılamadı.' });
+      }
     }, 850);
   });
 
@@ -180,7 +192,7 @@ function createWindow() {
   });
   mainWindow.on('closed', () => { mainWindow = null; });
   mainWindow.on('close', event => {
-    if (isQuitting) return;
+    if (isQuitting || updateInstallStarting) return;
     if (startupPhase !== 'ready') {
       event.preventDefault();
       app.quit();
