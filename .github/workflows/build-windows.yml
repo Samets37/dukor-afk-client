@@ -1,4 +1,4 @@
-name: Build Dukor Windows portable EXE
+name: Build Dukor Windows installer
 
 on:
   push:
@@ -21,13 +21,26 @@ jobs:
         with:
           node-version: 24
 
+      - name: Create release tag
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          $version = node -p "require('./package.json').version"
+          $tag = "v$version"
+          git fetch origin --tags
+          if (-not (git tag --list $tag)) {
+            git tag -a $tag -m "Dukor $tag"
+            git push origin $tag
+          }
+
       - name: Install dependencies
         run: npm install
 
       - name: Run unit tests
         run: npm test
 
-      - name: Build portable EXE
+      - name: Build Windows installer
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -46,6 +59,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path "delivery/Sources/src/core" | Out-Null
           New-Item -ItemType Directory -Force -Path "delivery/Sources/assets" | Out-Null
           New-Item -ItemType Directory -Force -Path "delivery/Sources/tests" | Out-Null
+          New-Item -ItemType Directory -Force -Path "delivery/Sources/scripts" | Out-Null
           Copy-Item $exe.FullName "delivery/Dukor-Setup.exe"
           Copy-Item "package.json" "delivery/Sources/"
           Copy-Item "README.md" "delivery/Sources/"
@@ -55,6 +69,7 @@ jobs:
           Copy-Item "src/core/*" "delivery/Sources/src/core/"
           Copy-Item "assets/*" "delivery/Sources/assets/"
           Copy-Item "tests/*" "delivery/Sources/tests/"
+          Copy-Item "scripts/*" "delivery/Sources/scripts/"
           Compress-Archive -Path "delivery/*" -DestinationPath "Dukor-Windows-Setup.zip" -Force
           Get-Item "delivery/Dukor-Setup.exe" | Format-List Name,Length
 
