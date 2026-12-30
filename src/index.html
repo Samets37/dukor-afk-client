@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self' data:">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dukor AFK Client</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div id="app">
+    <div class="app-backdrop"></div>
+    <header class="titlebar">
+      <div class="brand drag-region">
+        <img src="../assets/dukor-logo.svg" alt="" class="brand-logo">
+        <span class="brand-name">Dukor</span>
+        <span class="brand-divider"></span>
+        <span class="brand-sub">AFK CLIENT</span>
+      </div>
+      <div class="titlebar-center drag-region">Minecraft Java • Multi Account Manager</div>
+      <div class="window-controls">
+        <button class="window-btn" id="minimize-btn" aria-label="Küçült">—</button>
+        <button class="window-btn" id="maximize-btn" aria-label="Büyüt">□</button>
+        <button class="window-btn close-btn" id="close-btn" aria-label="Kapat">×</button>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <aside class="sidebar">
+        <div class="sidebar-heading">
+          <div>
+            <div class="section-title">HESAPLAR <span id="account-count" class="count">(0)</span></div>
+            <div class="section-subtitle">Bağlantı profilleri</div>
+          </div>
+          <button class="icon-btn" id="settings-btn" title="Görünüm ve ayarlar">⚙</button>
+        </div>
+        <div class="account-list" id="account-list"></div>
+        <div class="sidebar-footer">
+          <button class="btn btn-primary full-width" id="add-account-btn"><span class="btn-symbol">＋</span> Yeni Hesap Ekle</button>
+          <button class="btn btn-secondary full-width" id="connect-all-btn"><span class="btn-symbol">▶</span> Tüm Hesaplara Gir</button>
+          <div class="sidebar-meta">
+            <span class="version-badge">DUKOR <b>1.1.0</b></span>
+            <span>JAVA EDITION</span>
+          </div>
+        </div>
+      </aside>
+
+      <main class="main-panel">
+        <section class="selected-card panel">
+          <div class="selected-identity">
+            <div class="avatar avatar-large" id="selected-avatar">DK</div>
+            <div class="selected-copy">
+              <div class="selected-title-row">
+                <h1 id="selected-name">Hesap seçilmedi</h1>
+                <span id="selected-state" class="status-pill status-offline"><i></i> Çevrimdışı</span>
+              </div>
+              <div id="selected-meta" class="muted">Yeni bir hesap ekleyerek başlayabilirsin.</div>
+            </div>
+          </div>
+          <div class="selected-actions">
+            <button class="btn btn-primary" id="selected-connect-btn" disabled>▶ Bağlan</button>
+            <button class="btn btn-danger-outline" id="selected-delete-btn" disabled>Sil</button>
+          </div>
+        </section>
+
+        <section class="quickbar panel">
+          <div class="quick-command">
+            <input id="player-target" type="text" placeholder="Oyuncu adı" maxlength="16">
+            <button class="btn btn-quick" id="tpa-btn">↗ TPA</button>
+            <button class="btn btn-quick" id="sethome-btn">⌂ Sethome</button>
+            <button class="btn btn-quick" id="home-btn">⌂ Home</button>
+          </div>
+          <label class="switch-label" title="Bağlantı sonrası /home gönder">
+            <span>Oto /home</span>
+            <input type="checkbox" id="auto-home-toggle">
+            <span class="switch"></span>
+          </label>
+        </section>
+
+        <nav class="tabbar" aria-label="Dukor bölümleri">
+          <button class="tab active" data-page="chat"><span>▤</span> Sunucu Sohbeti</button>
+          <button class="tab" data-page="inventory"><span>▦</span> Envanter</button>
+          <button class="tab" data-page="automation"><span>⌘</span> Otomasyon</button>
+          <button class="tab" data-page="stats"><span>⌁</span> İstatistik</button>
+        </nav>
+
+        <section class="page active" id="page-chat">
+          <div class="chat-panel panel">
+            <div class="panel-heading">
+              <div>
+                <h2>Sunucu Sohbeti</h2>
+                <p>Canlı sunucu mesajları ve komut kayıtları</p>
+              </div>
+              <div class="chat-tools">
+                <input id="chat-filter" type="search" placeholder="Sohbette ara..." aria-label="Sohbeti filtrele">
+                <button class="icon-btn" id="clear-chat-btn" title="Sohbeti temizle">⌫</button>
+              </div>
+            </div>
+            <div class="chat-log" id="chat-log" role="log" aria-live="polite">
+              <div class="empty-state">
+                <div class="empty-glyph">◌</div>
+                <strong>Henüz bağlantı yok</strong>
+                <span>Bir hesap seçip sunucuya bağlan.</span>
+              </div>
+            </div>
+            <form class="chat-composer" id="chat-form">
+              <input id="chat-input" type="text" placeholder="Komut (ör: /help) veya mesaj..." maxlength="256" autocomplete="off">
+              <button class="btn btn-primary" type="submit">➤ Gönder</button>
+              <button class="btn btn-quick" id="send-all-btn" type="button" title="Mesajı tüm bağlı hesaplara gönder">Tümüne gönder</button>
+            </form>
+          </div>
+        </section>
+
+        <section class="page" id="page-inventory">
+          <div class="panel data-panel">
+            <div class="panel-heading">
+              <div>
+                <h2>Envanter</h2>
+                <p>Seçili hesabın oyuncu envanteri</p>
+              </div>
+              <span class="micro-badge" id="inventory-account">HESAP SEÇİLMEDİ</span>
+            </div>
+            <div class="inventory-grid" id="inventory-grid"></div>
+            <div class="inventory-note">Slot içerikleri sunucudan gelen Mineflayer envanter durumuna göre güncellenir.</div>
+          </div>
+        </section>
+
+        <section class="page" id="page-automation">
+          <div class="automation-layout">
+            <div class="panel script-panel">
+              <div class="panel-heading">
+                <div><h2>Script Merkezi</h2><p>Güvenli komut listesiyle basit AFK otomasyonu</p></div>
+                <span class="micro-badge">DUKOR SCRIPT</span>
+              </div>
+              <textarea id="script-editor" spellcheck="false"># Dukor örnek script
+say Merhaba!
+wait 2
+look 0 0
+move stop</textarea>
+              <div class="script-footer">
+                <span class="muted">say • wait • jump • sneak • look • move</span>
+                <div class="button-row">
+                  <button class="btn btn-secondary" id="stop-script-btn">■ Durdur</button>
+                  <button class="btn btn-primary" id="run-script-btn">▶ Scripti Başlat</button>
+                </div>
+              </div>
+            </div>
+            <div class="panel movement-panel">
+              <div class="panel-heading"><div><h2>Hareket Kontrolleri</h2><p>Seçili bot için temel yönlendirme</p></div></div>
+              <div class="movement-pad">
+                <button data-move="forward">▲</button>
+                <button data-move="left">◀</button>
+                <button data-move="stop" class="move-stop">■</button>
+                <button data-move="right">▶</button>
+                <button data-move="back">▼</button>
+              </div>
+              <div class="movement-actions">
+                <button class="btn btn-quick" id="jump-btn">↑ Zıpla</button>
+                <label class="switch-label"><span>Sneak</span><input id="sneak-toggle" type="checkbox"><span class="switch"></span></label>
+              </div>
+              <p class="fine-print">Hareket ve anti-AFK ayarlarını yalnızca sunucunun izin verdiği durumlarda kullan.</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="page" id="page-stats">
+          <div class="panel data-panel">
+            <div class="panel-heading"><div><h2>Bağlantı İstatistikleri</h2><p>Seçili hesap için canlı bağlantı verileri</p></div></div>
+            <div class="stats-grid">
+              <div class="stat-card"><span>BAĞLANTI DURUMU</span><strong id="stat-status">ÇEVRİMDIŞI</strong><small>Sunucu oturumu</small></div>
+              <div class="stat-card"><span>GECİKME</span><strong id="stat-ping">—</strong><small>Ping</small></div>
+              <div class="stat-card"><span>CAN / AÇLIK</span><strong id="stat-health">—</strong><small>Oyuncu durumu</small></div>
+              <div class="stat-card"><span>BAĞLI KALMA</span><strong id="stat-uptime">—</strong><small>Oturum süresi</small></div>
+              <div class="stat-card"><span>KONUM</span><strong id="stat-position">—</strong><small>X / Y / Z</small></div>
+              <div class="stat-card"><span>YENİDEN BAĞLANMA</span><strong id="stat-reconnect">0</strong><small>Tekrar deneme</small></div>
+            </div>
+          </div>
+        </section>
+
+        <footer class="main-footer">
+          <span id="footer-status"><i class="footer-dot"></i> BEKLENİYOR • Henüz bağlantı yok</span>
+          <span class="footer-right">MINEFLAYER ENGINE <b>4.39.1</b></span>
+        </footer>
+      </main>
+    </div>
+  </div>
+
+  <dialog id="profile-dialog" class="modal">
+    <form id="profile-form" method="dialog">
+      <div class="modal-header"><div><span class="eyebrow">HESAP PROFİLİ</span><h2 id="profile-dialog-title">Yeni hesap ekle</h2></div><button class="icon-btn" type="button" data-close="profile-dialog">×</button></div>
+      <div class="modal-scroll">
+        <input type="hidden" id="profile-id">
+        <div class="form-grid two">
+          <label>Kullanıcı adı / Microsoft e-posta<input id="profile-username" required maxlength="64" placeholder="DukorBot veya mail@example.com"></label>
+          <label>Kimlik doğrulama<select id="profile-auth"><option value="offline">Offline (özel offline-mode sunucu)</option><option value="microsoft">Microsoft / Xbox</option></select></label>
+          <label>Sunucu IP / Alan adı<input id="profile-host" required maxlength="253" placeholder="play.example.net"></label>
+          <label>Port<input id="profile-port" type="number" min="1" max="65535" value="25565" required></label>
+          <label class="span-two">Minecraft sürümü<select id="profile-version"></select><small>Otomatik algılama önerilir. Destek listesi Mineflayer sürümüne bağlıdır.</small></label>
+        </div>
+        <div class="form-section">
+          <div class="form-section-title">Proxy <span class="optional">OPSİYONEL</span></div>
+          <label class="check-line"><input id="proxy-enabled" type="checkbox"> SOCKS proxy kullan</label>
+          <div class="form-grid two" id="proxy-fields">
+            <label>Proxy adresi<input id="proxy-host" placeholder="127.0.0.1"></label>
+            <label>Port<input id="proxy-port" type="number" min="1" max="65535" value="1080"></label>
+            <label>Proxy tipi<select id="proxy-type"><option value="5">SOCKS5</option><option value="4">SOCKS4 / 4a</option></select></label>
+            <label>Kullanıcı adı<input id="proxy-user" autocomplete="off"></label>
+            <label class="span-two">Proxy parolası<input id="proxy-password" type="password" autocomplete="new-password" placeholder="Boş bırakılırsa kayıtlı parola korunur"></label>
+          </div>
+        </div>
+        <div class="form-section">
+          <div class="form-section-title">AuthMe <span class="optional">OPSİYONEL</span></div>
+          <label class="check-line"><input id="authme-enabled" type="checkbox"> Bağlandıktan sonra AuthMe komutu gönder</label>
+          <div class="form-grid two" id="authme-fields">
+            <label>İşlem<select id="authme-mode"><option value="login">/login</option><option value="register">/register</option></select></label>
+            <label>Gecikme (ms)<input id="authme-delay" type="number" min="500" max="30000" value="2500"></label>
+            <label class="span-two">AuthMe parolası<input id="authme-password" type="password" autocomplete="new-password" placeholder="Boş bırakılırsa kayıtlı parola korunur"></label>
+          </div>
+        </div>
+        <div class="form-section">
+          <div class="form-section-title">Bağlantı ve AFK ayarları</div>
+          <label class="check-line"><input id="reconnect-enabled" type="checkbox" checked> Bağlantı kesilirse yeniden bağlan</label>
+          <div class="form-grid two">
+            <label>Yeniden bağlanma gecikmesi (ms)<input id="reconnect-delay" type="number" min="1000" max="120000" value="5000"></label>
+            <label>En fazla deneme (0 = sınırsız)<input id="reconnect-max" type="number" min="0" max="1000" value="10"></label>
+          </div>
+          <label class="check-line"><input id="antiafk-enabled" type="checkbox"> Anti-AFK hareketlerini etkinleştir (varsayılan kapalı)</label>
+          <div class="form-grid two" id="antiafk-fields">
+            <label>Aralık (ms)<input id="antiafk-interval" type="number" min="15000" max="600000" value="60000"></label>
+            <div class="check-stack">
+              <label class="check-line"><input id="antiafk-jump" type="checkbox" checked> Hafif zıplama</label>
+              <label class="check-line"><input id="antiafk-look" type="checkbox" checked> Bakış yönü</label>
+              <label class="check-line"><input id="antiafk-sneak" type="checkbox"> Kısa sneak</label>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer"><span class="fine-print" id="secret-store-note">Gizli bilgiler Windows güvenli depolamasıyla saklanır.</span><div class="button-row"><button class="btn btn-secondary" type="button" data-close="profile-dialog">İptal</button><button class="btn btn-primary" type="submit">Kaydet</button></div></div>
+    </form>
+  </dialog>
+
+  <dialog id="settings-dialog" class="modal compact-modal">
+    <form id="settings-form" method="dialog">
+      <div class="modal-header"><div><span class="eyebrow">DUKOR</span><h2>Görünüm ve Ayarlar</h2></div><button class="icon-btn" type="button" data-close="settings-dialog">×</button></div>
+      <div class="settings-content">
+        <div class="settings-preview" id="settings-preview"><span>Arka plan önizlemesi</span></div>
+        <div class="button-row"><button class="btn btn-primary" id="choose-background-btn" type="button">Bilgisayardan resim seç</button><button class="btn btn-secondary" id="clear-background-btn" type="button">Varsayılana dön</button></div>
+        <label>Arka plan karartma <input id="background-overlay" type="range" min="0" max="95" value="72"></label>
+        <label>Toplu bağlanma aralığı (ms)<input id="connect-gap" type="number" min="250" max="15000" value="1400"></label>
+        <p class="fine-print">Proxy ve AuthMe parolaları OS destekli şifreleme ile saklanır. Microsoft oturum önbelleği Mineflayer / prismarine-auth tarafından Dukor kullanıcı verisi klasöründe tutulur.</p>
+      </div>
+      <div class="modal-footer"><button class="btn btn-primary" type="submit">Ayarları kaydet</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="msa-dialog" class="modal compact-modal">
+    <div class="modal-header"><div><span class="eyebrow">MICROSOFT OTURUMU</span><h2>Hesabını doğrula</h2></div><button class="icon-btn" type="button" data-close="msa-dialog">×</button></div>
+    <div class="msa-content"><p>Microsoft cihaz kodu ile giriş istendi. Aşağıdaki kodu Microsoft sayfasına gir.</p><div class="device-code" id="device-code">--------</div><button class="btn btn-primary full-width" id="open-ms-btn">Microsoft giriş sayfasını aç</button><p class="fine-print" id="msa-url"></p></div>
+  </dialog>
+
+  <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+  <script src="./renderer.js"></script>
+</body>
+</html>

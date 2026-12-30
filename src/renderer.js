@@ -1,0 +1,125 @@
+const VERSION_OPTIONS = ['auto','1.8.9','1.12.2','1.16.5','1.18.2','1.20.1','1.20.4','1.21.1','1.21.4','1.21.11','26.1','26.2','26.3','26.4','26.4.1'];
+const state = { profiles: [], bots: new Map(), logs: new Map(), inventory: [], currentId: null, page: 'chat', settings: {backgroundOverlay:0.72,connectGapMs:1400}, secureStorageAvailable:false, authUrl:null };
+const $ = s => document.querySelector(s);
+const $$ = s => Array.from(document.querySelectorAll(s));
+const el = (tag, cls, text) => { const n=document.createElement(tag); if(cls)n.className=cls; if(text!==undefined)n.textContent=text; return n; };
+function toast(message, kind='') { const n=el('div','toast '+kind,message); $('#toast-stack').append(n); setTimeout(()=>n.remove(),4200); }
+async function invoke(action, success) { try { const result=await action(); if(success)toast(success,'success'); return result; } catch(e) { toast(e.message||String(e),'error'); return null; } }
+function profile(id=state.currentId) { return state.profiles.find(p=>p.id===id)||null; }
+function bot(id=state.currentId) { return state.bots.get(id)||null; }
+function initials(name) { return String(name||'DK').slice(0,2).toUpperCase(); }
+function statusText(s) { return ({online:'Çevrimiçi',connecting:'Bağlanıyor','logging-in':'Giriş yapılıyor',reconnecting:'Yeniden bağlanıyor',error:'Hata',offline:'Çevrimdışı'})[s]||'Çevrimdışı'; }
+function statusClass(s) { return ({online:'online',connecting:'connecting','logging-in':'logging-in',reconnecting:'reconnecting',error:'error'})[s]||'offline'; }
+function setBackground(data) { $('.app-backdrop').style.backgroundImage=data?'url("'+data+'")':''; $('#settings-preview').style.backgroundImage=data?'url("'+data+'")':'linear-gradient(135deg,#3a271b,#141416)'; $('#app').style.setProperty('--bg-overlay',String(state.settings.backgroundOverlay??.72)); }
+
+function renderAccounts() {
+  const list=$('#account-list'); list.replaceChildren(); $('#account-count').textContent='('+state.profiles.length+')';
+  if(!state.profiles.length) { const empty=el('div','empty-state'); empty.style.minHeight='160px'; empty.append(el('div','empty-glyph','◌'),el('strong','','Henüz hesap yok'),el('span','','Yeni Hesap Ekle ile ilk botunu oluştur.')); list.append(empty); return; }
+  state.profiles.forEach(p=>{
+    const b=bot(p.id), card=el('div','account-card '+(p.id===state.currentId?'active':'')); card.dataset.id=p.id;
+    const avatar=el('div','avatar',initials(p.username)), copy=el('div','account-copy');
+    copy.append(el('div','account-name',p.username));
+    const st=el('div','account-status'); st.append(el('i','dot '+statusClass(b&&b.status)),el('span','',statusText(b&&b.status))); copy.append(st);
+    const actions=el('div','account-actions');
+    const edit=el('button','mini-action','⚙'); edit.type='button'; edit.title='Hesap ayarları'; edit.dataset.action='edit'; edit.dataset.id=p.id;
+    const toggle=el('button','mini-action '+(b&&b.status==='online'?'stop':'play'),b&&b.status==='online'?'■':'▶'); toggle.type='button'; toggle.title='Bağlan / Durdur'; toggle.dataset.action='toggle'; toggle.dataset.id=p.id;
+    actions.append(edit,toggle); card.append(avatar,copy,actions);
+    card.addEventListener('click',e=>{ if(!e.target.closest('button'))selectAccount(p.id); }); list.append(card);
+  });
+}
+function renderSelected() {
+  const p=profile(), b=bot();
+  $('#selected-name').textContent=p?p.username:'Hesap seçilmedi'; $('#selected-avatar').textContent=p?initials(p.username):'DK';
+  $('#selected-meta').textContent=p?(p.host+':'+p.port+' • '+(p.authType==='microsoft'?'Microsoft':'Offline')+' • '+(p.version==='auto'?'Otomatik sürüm':p.version)):'Yeni bir hesap ekleyerek başlayabilirsin.';
+  const pill=$('#selected-state'); pill.className='status-pill status-'+statusClass(b&&b.status); pill.replaceChildren(el('i'),document.createTextNode(statusText(b&&b.status)));
+  $('#selected-connect-btn').disabled=!p; $('#selected-delete-btn').disabled=!p; $('#selected-connect-btn').textContent=b&&b.status==='online'?'■ Bağlantıyı Kes':'▶ Bağlan';
+  $('#selected-connect-btn').classList.toggle('btn-danger-outline',!!(b&&b.status==='online')); $('#selected-connect-btn').classList.toggle('btn-primary',!(b&&b.status==='online'));
+  $('#auto-home-toggle').disabled=!p; $('#auto-home-toggle').checked=!!(p&&p.autoHome); $('#inventory-account').textContent=p?p.username.toUpperCase():'HESAP SEÇİLMEDİ';
+  $('#footer-status').replaceChildren(el('i','footer-dot'),document.createTextNode(p?(statusText(b&&b.status).toUpperCase()+' • '+p.host+':'+p.port):'BEKLENİYOR • Henüz bağlantı yok'));
+  $('.main-footer').classList.toggle('connected',!!(b&&b.status==='online')); renderStats();
+}
+function selectAccount(id) { state.currentId=id; renderAccounts(); renderSelected(); renderChat(); renderInventory(); }
+function appendChat(id,item) { if(!state.logs.has(id))state.logs.set(id,[]); const lines=state.logs.get(id); lines.push(item); if(lines.length>1200)lines.splice(0,lines.length-1200); if(id===state.currentId&&state.page==='chat') { const f=$('#chat-filter').value.trim().toLowerCase(); if(!f||String(item.message).toLowerCase().includes(f))appendChatNode(item); updateChatEmpty(); } }
+function appendChatNode(item) { const log=$('#chat-log'); const empty=log.querySelector('.empty-state'); if(empty)empty.remove(); const row=el('div','chat-line '+(item.level||'')); row.append(el('span','time',new Date(item.at||Date.now()).toLocaleTimeString('tr-TR')),document.createTextNode(item.message||'')); log.append(row); while(log.children.length>1200)log.firstElementChild.remove(); log.scrollTop=log.scrollHeight; }
+function renderChat() { const log=$('#chat-log'); log.replaceChildren(); const lines=state.logs.get(state.currentId)||[], f=$('#chat-filter').value.trim().toLowerCase(); lines.filter(x=>!f||String(x.message).toLowerCase().includes(f)).forEach(appendChatNode); updateChatEmpty(); }
+function updateChatEmpty() { const log=$('#chat-log'); if(log.children.length)return; const empty=el('div','empty-state'); empty.append(el('div','empty-glyph','◌'),el('strong','','Henüz bağlantı yok'),el('span','','Bir hesap seçip sunucuya bağlan.')); log.append(empty); }
+function renderInventory() { const grid=$('#inventory-grid'); grid.replaceChildren(); for(let i=0;i<45;i++){const item=state.inventory[i],filled=!!(item&&item.name&&item.count>0),slot=el('div','inventory-slot '+(filled?'filled':'')); slot.append(el('span','slot-number','SLOT '+(i+1)),el('span','item-name',filled?item.displayName:'Boş'),el('span','item-count',filled?'×'+item.count:'')); if(filled)slot.title=item.displayName+' | '+item.name+' | '+item.count; grid.append(slot);} }
+function uptime(ms) { if(!ms)return '—'; const s=Math.floor(ms/1000); return [Math.floor(s/3600),Math.floor((s%3600)/60),s%60].map(x=>String(x).padStart(2,'0')).join(':'); }
+function renderStats() { const b=bot(); $('#stat-status').textContent=statusText(b&&b.status).toUpperCase(); $('#stat-ping').textContent=b&&b.ping!=null?b.ping+' ms':'—'; $('#stat-health').textContent=b&&b.health!=null?b.health+' ♥ / '+(b.food??'—'):'—'; $('#stat-uptime').textContent=uptime(b&&b.uptimeMs); $('#stat-position').textContent=b&&b.position?[b.position.x,b.position.y,b.position.z].join(' / '):'—'; $('#stat-reconnect').textContent=String(b&&b.reconnectCount||0); }
+function selectPage(page) { state.page=page; $$('.tab').forEach(x=>x.classList.toggle('active',x.dataset.page===page)); $$('.page').forEach(x=>x.classList.toggle('active',x.id==='page-'+page)); if(page==='chat')renderChat(); if(page==='inventory')refreshInventory(); if(page==='stats')renderStats(); }
+async function refreshInventory() { if(!profile()){state.inventory=[];renderInventory();return;} const rows=await invoke(()=>window.dukor.inventory(state.currentId)); if(rows){state.inventory=rows;renderInventory();} }
+function fillVersions() { const select=$('#profile-version'); select.replaceChildren(); VERSION_OPTIONS.forEach(v=>{const label=v==='auto'?'Otomatik algılama':(v.startsWith('26.')&&v!=='26.1'?v+' • deneysel 26.x motoru':v);const o=el('option','',label);o.value=v;select.append(o);}); }
+function openProfileDialog(p=null) {
+  $('#profile-form').reset();fillVersions(); $('#profile-id').value=p?p.id:'';$('#profile-dialog-title').textContent=p?'Hesap ayarları':'Yeni hesap ekle';
+  $('#profile-username').value=p?p.username:'';$('#profile-auth').value=p?p.authType:'offline';$('#profile-host').value=p?p.host:'';$('#profile-port').value=String(p?p.port:25565);$('#profile-version').value=p?p.version:'auto';
+  $('#proxy-enabled').checked=!!(p&&p.proxy&&p.proxy.enabled);$('#proxy-host').value=p&&p.proxy?p.proxy.host||'':'';$('#proxy-port').value=String(p&&p.proxy?p.proxy.port||1080:1080);$('#proxy-type').value=String(p&&p.proxy?p.proxy.type||5:5);$('#proxy-user').value=p&&p.proxy?p.proxy.username||'':'';$('#proxy-password').value='';$('#proxy-password').placeholder=p&&p.hasProxyPassword?'Kayıtlı parola korunur; değiştirmek için yaz':'Proxy parolası';
+  $('#authme-enabled').checked=!!(p&&p.authme&&p.authme.enabled);$('#authme-mode').value=p&&p.authme?p.authme.mode||'login':'login';$('#authme-delay').value=String(p&&p.authme?p.authme.delayMs||2500:2500);$('#authme-password').value='';$('#authme-password').placeholder=p&&p.hasAuthMePassword?'Kayıtlı parola korunur; değiştirmek için yaz':'AuthMe parolası';
+  $('#reconnect-enabled').checked=p&&p.reconnect?p.reconnect.enabled!==false:true;$('#reconnect-delay').value=String(p&&p.reconnect?p.reconnect.delayMs||5000:5000);$('#reconnect-max').value=String(p&&p.reconnect?p.reconnect.maxAttempts??10:10);
+  $('#antiafk-enabled').checked=!!(p&&p.antiAfk&&p.antiAfk.enabled);$('#antiafk-interval').value=String(p&&p.antiAfk?p.antiAfk.intervalMs||60000:60000);$('#antiafk-jump').checked=!(p&&p.antiAfk&&p.antiAfk.jump===false);$('#antiafk-look').checked=!(p&&p.antiAfk&&p.antiAfk.look===false);$('#antiafk-sneak').checked=!!(p&&p.antiAfk&&p.antiAfk.sneak);
+  $('#secret-store-note').textContent=state.secureStorageAvailable?'Proxy ve AuthMe parolaları işletim sistemi güvenli depolamasıyla şifrelenir.':'İşletim sistemi güvenli depolaması yok; parola kaydı devre dışı.';
+  $('#profile-dialog').showModal();
+}
+function readProfile() {
+  const id=$('#profile-id').value||undefined;
+  return {
+    ...(id?{id}:{}), username:$('#profile-username').value.trim(),authType:$('#profile-auth').value,host:$('#profile-host').value.trim(),port:Number($('#profile-port').value),version:$('#profile-version').value,
+    autoHome:id?Boolean(profile(id)?.autoHome):false,
+    proxy:{enabled:$('#proxy-enabled').checked,host:$('#proxy-host').value.trim(),port:Number($('#proxy-port').value),type:Number($('#proxy-type').value),username:$('#proxy-user').value.trim(),password:$('#proxy-password').value},
+    authme:{enabled:$('#authme-enabled').checked,mode:$('#authme-mode').value,delayMs:Number($('#authme-delay').value),password:$('#authme-password').value},
+    reconnect:{enabled:$('#reconnect-enabled').checked,delayMs:Number($('#reconnect-delay').value),maxAttempts:Number($('#reconnect-max').value)},
+    antiAfk:{enabled:$('#antiafk-enabled').checked,intervalMs:Number($('#antiafk-interval').value),jump:$('#antiafk-jump').checked,look:$('#antiafk-look').checked,sneak:$('#antiafk-sneak').checked}
+  };
+}
+async function saveProfile(event) {
+  event.preventDefault();const p=readProfile();
+  if(p.authType==='microsoft'&&!p.username.includes('@')){toast('Microsoft hesabı için giriş e-posta adresini kullan.','error');return;}
+  if(p.authme.enabled&&!p.authme.password&&!profile(p.id)?.hasAuthMePassword){toast('AuthMe etkinse parolasını gir.','error');return;}
+  if(p.proxy.enabled&&!p.proxy.host){toast('Proxy adresini yaz.','error');return;}
+  const saved=await invoke(()=>window.dukor.saveProfile(p),'Hesap kaydedildi.');
+  if(saved){const i=state.profiles.findIndex(x=>x.id===saved.id);if(i>=0)state.profiles[i]=saved;else state.profiles.push(saved);$('#profile-dialog').close();if(!state.currentId)state.currentId=saved.id;renderAccounts();renderSelected();}
+}
+async function toggleConnection(id) { const b=bot(id); if(b&&['online','connecting','logging-in','reconnecting'].includes(b.status))await invoke(()=>window.dukor.disconnect(id),'Bağlantı kesildi.');else await invoke(()=>window.dukor.connect(id),'Bağlantı isteği gönderildi.'); }
+async function handleEvent(evt) {
+  if(!evt||typeof evt!=='object')return;
+  if(evt.type==='status'||evt.type==='state'){if(evt.state)state.bots.set(evt.id,evt.state);renderAccounts();renderSelected();return;}
+  if(evt.type==='log'||evt.type==='chat'){appendChat(evt.id,evt);return;}
+  if(evt.type==='inventory'){if(evt.id===state.currentId){state.inventory=evt.items||[];renderInventory();}return;}
+  if(evt.type==='msa-code'){state.authUrl=evt.verificationUri;$('#device-code').textContent=evt.userCode||'--------';$('#msa-url').textContent=evt.verificationUri||'';$('#msa-dialog').showModal();}
+}
+async function loadState() {
+  const s=await window.dukor.getState();state.profiles=s.profiles||[];state.bots=new Map((s.bots||[]).map(x=>[x.id,x]));state.settings=s.settings||state.settings;state.secureStorageAvailable=!!s.secureStorageAvailable;
+  setBackground(state.settings.backgroundData);$('#background-overlay').value=Math.round((state.settings.backgroundOverlay??.72)*100);$('#connect-gap').value=String(state.settings.connectGapMs??1400);renderAccounts();selectAccount(state.profiles[0]?.id||null);
+}
+function openSettings() { $('#background-overlay').value=Math.round((state.settings.backgroundOverlay??.72)*100);$('#connect-gap').value=String(state.settings.connectGapMs??1400);$('#settings-dialog').showModal(); }
+function wire() {
+  $('#minimize-btn').onclick=()=>window.dukor.minimize();$('#maximize-btn').onclick=()=>window.dukor.maximize();$('#close-btn').onclick=()=>window.dukor.close();
+  $('#add-account-btn').onclick=()=>openProfileDialog();$('#settings-btn').onclick=openSettings;
+  $('#connect-all-btn').onclick=async()=>{if(!state.profiles.length){toast('Önce hesap ekle.');return;}await invoke(()=>window.dukor.connectAll(),'Toplu bağlanma kuyruğa alındı.');};
+  $('#account-list').addEventListener('click',async e=>{const b=e.target.closest('button[data-action]');if(!b)return;if(b.dataset.action==='edit')openProfileDialog(profile(b.dataset.id));else await toggleConnection(b.dataset.id);});
+  $('#selected-connect-btn').onclick=()=>state.currentId&&toggleConnection(state.currentId);
+  $('#selected-delete-btn').onclick=async()=>{const p=profile();if(!p||!confirm(p.username+' hesabını silmek istiyor musun?'))return;const ok=await invoke(()=>window.dukor.deleteProfile(p.id),'Hesap silindi.');if(ok!==null){state.profiles=state.profiles.filter(x=>x.id!==p.id);state.bots.delete(p.id);state.logs.delete(p.id);selectAccount(state.profiles[0]?.id||null);}};
+  $('#auto-home-toggle').onchange=async e=>{const p=profile();if(!p)return;const saved=await invoke(()=>window.dukor.saveProfile({...p,autoHome:e.target.checked}));if(saved){const i=state.profiles.findIndex(x=>x.id===saved.id);if(i>=0)state.profiles[i]=saved;renderAccounts();}};
+  $('#tpa-btn').onclick=()=>{const target=$('#player-target').value.trim();if(!target){toast('TPA için oyuncu adı yaz.');return;}sendQuick('/tpa '+target);};
+  $('#sethome-btn').onclick=()=>sendQuick('/sethome');$('#home-btn').onclick=()=>sendQuick('/home');
+  $$('.tab').forEach(x=>x.onclick=()=>selectPage(x.dataset.page));
+  $('#chat-form').onsubmit=async e=>{e.preventDefault();const msg=$('#chat-input').value.trim();if(!msg||!state.currentId)return;const sent=await invoke(()=>window.dukor.send(state.currentId,msg));if(sent!==null)$('#chat-input').value='';};
+  $('#send-all-btn').onclick=async()=>{const msg=$('#chat-input').value.trim();if(!msg){toast('Önce mesaj yaz.');return;}const result=await invoke(()=>window.dukor.sendAll(msg),'Bağlı hesaplara gönderildi.');if(result)$('#chat-input').value='';};
+  $('#chat-filter').oninput=renderChat;$('#clear-chat-btn').onclick=()=>{state.logs.set(state.currentId,[]);renderChat();};
+  $('#profile-form').onsubmit=saveProfile;
+  $$('[data-close]').forEach(b=>b.onclick=()=>$('#'+b.dataset.close).close());
+  $('#proxy-enabled').onchange=()=>$('#proxy-fields').style.opacity=$('#proxy-enabled').checked?'1':'.45';
+  $('#authme-enabled').onchange=()=>$('#authme-fields').style.opacity=$('#authme-enabled').checked?'1':'.45';
+  $('#settings-form').onsubmit=async e=>{e.preventDefault();const settings={backgroundOverlay:Number($('#background-overlay').value)/100,connectGapMs:Number($('#connect-gap').value)};const saved=await invoke(()=>window.dukor.saveSettings(settings),'Ayarlar kaydedildi.');if(saved){state.settings={...state.settings,...saved};setBackground(state.settings.backgroundData);$('#settings-dialog').close();}};
+  $('#background-overlay').oninput=e=>{state.settings.backgroundOverlay=Number(e.target.value)/100;setBackground(state.settings.backgroundData);};
+  $('#choose-background-btn').onclick=async()=>{const r=await invoke(()=>window.dukor.chooseBackground());if(r){state.settings.backgroundPath=r.path;state.settings.backgroundData=r.dataUrl;setBackground(r.dataUrl);}};
+  $('#clear-background-btn').onclick=async()=>{const ok=await invoke(()=>window.dukor.clearBackground());if(ok){state.settings.backgroundPath=null;state.settings.backgroundData=null;setBackground(null);}};
+  $('#run-script-btn').onclick=async()=>{if(!state.currentId){toast('Önce hesap seç.');return;}const r=await invoke(()=>window.dukor.runScript(state.currentId,$('#script-editor').value));if(r)toast(r.count+' komut çalıştırıldı.','success');};
+  $('#stop-script-btn').onclick=()=>state.currentId&&invoke(()=>window.dukor.stopScript(state.currentId),'Script durduruldu.');
+  $$('[data-move]').forEach(b=>b.onclick=()=>state.currentId&&invoke(()=>window.dukor.action(state.currentId,'move',b.dataset.move)));
+  $('#jump-btn').onclick=()=>state.currentId&&invoke(()=>window.dukor.action(state.currentId,'jump'));
+  $('#sneak-toggle').onchange=e=>state.currentId&&invoke(()=>window.dukor.action(state.currentId,'sneak',e.target.checked));
+  $('#open-ms-btn').onclick=()=>state.authUrl&&invoke(()=>window.dukor.openVerification(state.authUrl));
+  document.addEventListener('keydown',e=>{if(e.key==='Escape')$$('dialog[open]').forEach(d=>d.close());});
+}
+async function sendQuick(message){if(!state.currentId){toast('Önce hesap seç.');return;}await invoke(()=>window.dukor.send(state.currentId,message),message+' gönderildi.');}
+(async()=>{wire();window.dukor.onEvent(handleEvent);fillVersions();await loadState();setInterval(renderStats,1000);})().catch(e=>toast('Dukor açılamadı: '+e.message,'error'));

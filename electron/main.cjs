@@ -1,0 +1,218 @@
+const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage } = require('electron');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { ProfileStore } = require('./profile-store.cjs');
+const { SecureStore } = require('./secure-store.cjs');
+const { BotManager } = require('../src/bot/bot-manager.cjs');
+
+app.setAppUserModelId('com.dukor.afkclient');
+
+let mainWindow = null;
+let profileStore = null;
+let secureStore = null;
+let botManager = null;
+let isQuitting = false;
+
+function sendToRenderer(event) {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('dukor:event', event);
+}
+
+function requireString(value, label, max = 256) {
+  if (typeof value !== 'string' || !value.trim() || value.length > max) throw new Error(`${label} geçersiz.`);
+  return value.trim();
+}
+
+function assertProfileInput(profile) {
+  if (!profile || typeof profile !== 'object') throw new Error('Hesap bilgileri eksik.');
+  requireString(profile.username, 'Kullanıcı adı', 64);
+  requireString(profile.host, 'Sunucu adresi', 253);
+  const port = Number(profile.port);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Port 1–65535 arasında olmalı.');
+  if (!['offline', 'microsoft'].includes(profile.authType)) throw new Error('Kimlik doğrulama türü geçersiz.');
+  if (profile.proxy?.enabled) {
+    requireString(profile.proxy.host, 'Proxy adresi', 253);
+    const proxyPort = Number(profile.proxy.port);
+    if (!Number.isInteger(proxyPort) || proxyPort < 1 || proxyPort > 65535) throw new Error('Proxy portu geçersiz.');
+  }
+}
+
+async function createWindow() {
+  mainWindow = new BrowserWindow({
+    width: 1440,
+    height: 900,
+    minWidth: 1120,
+    minHeight: 720,
+    frame: false,
+    show: false,
+    backgroundColor: '#111113',
+    title: 'Dukor',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true
+    }
+  });
+
+  mainWindow.once('ready-to-show', () => mainWindow.show());
+  mainWindow.on('closed', () => { mainWindow = null; });
+  await mainWindow.loadFile(path.join(__dirname, '..', 'src', 'index.html'));
+}
+
+function registerIpc() {
+  ipcMain.handle('window:minimize', () => mainWindow?.minimize());
+  ipcMain.handle('window:maximize', () => {
+    if (!mainWindow) return false;
+    if (mainWindow.isMaximized()) mainWindow.unmaximize();
+    else mainWindow.maximize();
+    return mainWindow.isMaximized();
+  });
+  ipcMain.handle('window:close', () => mainWindow?.close());
+
+  ipcMain.handle('app:get-state', async () => {
+    let backgroundData = null;
+    if (profileStore.settings.backgroundPath) {
+      try {
+        const bytes = await fs.readFile(profileStore.settings.backgroundPath);
+        const ext = path.extname(profileStore.settings.backgroundPath).toLowerCase();
+        const mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : ext === '.gif' ? 'image/gif' : 'image/jpeg';
+        backgroundData = `data:${mime};base64,${bytes.toString('base64')}`;
+      } catch { /* removed image */ }
+    }
+    return {
+      profiles: profileStore.list(),
+      bots: botManager.listStates(),
+      settings: { ...profileStore.settings, backgroundData },
+      secureStorageAvailable: safeStorage.isEncryptionAvailable(),
+      appVersion: app.getVersion()
+    };
+  });
+
+  ipcMain.handle('profiles:save', async (_event, profile) => {
+    assertProfileInput(profile);
+    return profileStore.save(profile);
+  });
+  ipcMain.handle('profiles:delete', async (_event, id) => {
+    requireString(id, 'Hesap kimliği', 80);
+    await botManager.disconnect(id);
+    await profileStore.remove(id);
+    return true;
+  });
+
+  ipcMain.handle('bots:connect', async (_event, id) => {
+    requireString(id, 'Hesap kimliği', 80);
+    return botManager.connect(id);
+  });
+  ipcMain.handle('bots:disconnect', async (_event, id) => {
+    requireString(id, 'Hesap kimliği', 80);
+    return botManager.disconnect(id);
+  });
+  ipcMain.handle('bots:connect-all', async (_event, ids) => {
+    const gap = Math.max(250, Math.min(15000, Number(profileStore.settings.connectGapMs) || 1400));
+    return botManager.connectAll(Array.isArray(ids) ? ids.slice(0, 50) : null, gap);
+  });
+  ipcMain.handle('bots:disconnect-all', async (_event, ids) => {
+    return botManager.disconnectAll(Array.isArray(ids) ? ids.slice(0, 50) : null);
+  });
+  ipcMain.handle('bots:send', async (_event, id, message) => {
+    requireString(id, 'Hesap kimliği', 80);
+    requireString(message, 'Mesaj', 256);
+    botManager.send(id, message);
+    return true;
+  });
+  ipcMain.handle('bots:send-all', async (_event, message, ids) => {
+    requireString(message, 'Mesaj', 256);
+    return botManager.sendAll(message, Array.isArray(ids) ? ids.slice(0, 50) : null);
+  });
+  ipcMain.handle('bots:action', async (_event, id, name, value) => {
+    requireString(id, 'Hesap kimliği', 80);
+    if (!['jump', 'sneak', 'move', 'look'].includes(name)) throw new Error('Eylem izinli değil.');
+    botManager.action(id, name, value);
+    return true;
+  });
+  ipcMain.handle('bots:inventory', (_event, id) => botManager.inventory(requireString(id, 'Hesap kimliği', 80)));
+  ipcMain.handle('bots:run-script', async (_event, id, source) => {
+    requireString(id, 'Hesap kimliği', 80);
+    if (typeof source !== 'string' || source.length > 12000) throw new Error('Script çok uzun.');
+    return botManager.runScript(id, source);
+  });
+  ipcMain.handle('bots:stop-script', (_event, id) => {
+    requireString(id, 'Hesap kimliği', 80);
+    botManager.stopScript(id);
+    return true;
+  });
+
+  ipcMain.handle('settings:save', async (_event, settings) => {
+    if (!settings || typeof settings !== 'object') throw new Error('Ayarlar geçersiz.');
+    const clean = {};
+    if (settings.backgroundOverlay !== undefined) clean.backgroundOverlay = Math.max(0, Math.min(0.95, Number(settings.backgroundOverlay)));
+    if (settings.connectGapMs !== undefined) clean.connectGapMs = Math.max(250, Math.min(15000, Number(settings.connectGapMs)));
+    return profileStore.saveSettings(clean);
+  });
+
+  ipcMain.handle('settings:choose-background', async () => {
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: 'Dukor arka plan resmi seç',
+      properties: ['openFile'],
+      filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] }]
+    });
+    if (result.canceled || !result.filePaths[0]) return null;
+    const selected = result.filePaths[0];
+    const stat = await fs.stat(selected);
+    if (stat.size > 12 * 1024 * 1024) throw new Error('Arka plan resmi 12 MB sınırını aşamaz.');
+    const folder = path.join(app.getPath('userData'), 'backgrounds');
+    await fs.mkdir(folder, { recursive: true });
+    const destination = path.join(folder, `background${path.extname(selected).toLowerCase()}`);
+    await fs.copyFile(selected, destination);
+    await profileStore.saveSettings({ backgroundPath: destination });
+    const bytes = await fs.readFile(destination);
+    const ext = path.extname(destination).toLowerCase();
+    const mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : ext === '.gif' ? 'image/gif' : 'image/jpeg';
+    return { path: destination, dataUrl: `data:${mime};base64,${bytes.toString('base64')}` };
+  });
+  ipcMain.handle('settings:clear-background', async () => {
+    await profileStore.saveSettings({ backgroundPath: null });
+    return true;
+  });
+
+  ipcMain.handle('auth:open-verification', async (_event, url) => {
+    const parsed = new URL(String(url));
+    const allowed = ['microsoft.com', 'www.microsoft.com', 'aka.ms', 'login.live.com'];
+    if (parsed.protocol !== 'https:' || !allowed.includes(parsed.hostname)) throw new Error('Yalnızca Microsoft doğrulama bağlantıları açılabilir.');
+    await shell.openExternal(parsed.toString());
+    return true;
+  });
+}
+
+app.whenReady().then(async () => {
+  const appDataPath = app.getPath('userData');
+  secureStore = new SecureStore({ directory: appDataPath, safeStorage });
+  await secureStore.init();
+  profileStore = new ProfileStore({ directory: appDataPath, secureStore });
+  await profileStore.init();
+  botManager = new BotManager({ profileStore, appDataPath });
+  botManager.on('event', sendToRenderer);
+  registerIpc();
+  await createWindow();
+
+  app.on('activate', async () => {
+    if (BrowserWindow.getAllWindows().length === 0) await createWindow();
+  });
+}).catch(error => {
+  dialog.showErrorBox('Dukor başlatılamadı', error.stack || error.message);
+  app.quit();
+});
+
+app.on('before-quit', event => {
+  if (isQuitting || !botManager) return;
+  event.preventDefault();
+  isQuitting = true;
+  botManager.shutdown().finally(() => app.quit());
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});

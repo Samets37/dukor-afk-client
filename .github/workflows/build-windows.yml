@@ -1,45 +1,61 @@
-name: Build DUKOR Windows executable
+name: Build Dukor Windows portable EXE
 
 on:
   push:
-    branches: [ main ]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  build:
+  test-and-build:
     runs-on: windows-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install .NET 10 SDK
-        uses: actions/setup-dotnet@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
-          dotnet-version: 10.0.x
+          node-version: 24
 
-      - name: Publish single-file portable EXE
-        shell: pwsh
-        run: dotnet publish Dukor/Dukor.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=None -p:DebugSymbols=false --output publish
+      - name: Install dependencies
+        run: npm install
 
-      - name: Build clean delivery package (EXE + source only)
+      - name: Run unit tests
+        run: npm test
+
+      - name: Build portable EXE
+        run: npm run dist:win
+
+      - name: Assemble clean delivery archive
         shell: pwsh
         run: |
-          if (!(Test-Path 'publish/DUKOR-AFK-Client.exe')) { throw 'DUKOR-AFK-Client.exe was not created.' }
-          New-Item -ItemType Directory -Force -Path 'delivery/Sources' | Out-Null
-          Copy-Item 'publish/DUKOR-AFK-Client.exe' 'delivery/DUKOR-AFK-Client.exe'
-          Copy-Item 'Dukor/*.cs' 'delivery/Sources/'
-          Copy-Item 'Dukor/*.csproj' 'delivery/Sources/'
-          Copy-Item 'Dukor/app.manifest' 'delivery/Sources/'
-          Compress-Archive -Path 'delivery/*' -DestinationPath 'DUKOR-AFK-Client.zip' -Force
-          Get-Item 'delivery/DUKOR-AFK-Client.exe' | Format-List Name,Length
+          $exe = Get-ChildItem -Path "release" -Filter "*.exe" | Select-Object -First 1
+          if (-not $exe) { throw "Portable Dukor EXE was not created." }
 
-      - name: Upload final DUKOR package
+          New-Item -ItemType Directory -Force -Path "delivery/Sources/electron" | Out-Null
+          New-Item -ItemType Directory -Force -Path "delivery/Sources/src/bot" | Out-Null
+          New-Item -ItemType Directory -Force -Path "delivery/Sources/src/core" | Out-Null
+          New-Item -ItemType Directory -Force -Path "delivery/Sources/assets" | Out-Null
+          New-Item -ItemType Directory -Force -Path "delivery/Sources/tests" | Out-Null
+          Copy-Item $exe.FullName "delivery/Dukor.exe"
+          Copy-Item "package.json" "delivery/Sources/"
+          Copy-Item "README.md" "delivery/Sources/"
+          Copy-Item "electron/*" "delivery/Sources/electron/"
+          Copy-Item "src/index.html","src/renderer.js","src/styles.css" "delivery/Sources/src/"
+          Copy-Item "src/bot/*" "delivery/Sources/src/bot/"
+          Copy-Item "src/core/*" "delivery/Sources/src/core/"
+          Copy-Item "assets/*" "delivery/Sources/assets/"
+          Copy-Item "tests/*" "delivery/Sources/tests/"
+          Compress-Archive -Path "delivery/*" -DestinationPath "Dukor-Windows-Portable.zip" -Force
+          Get-Item "delivery/Dukor.exe" | Format-List Name,Length
+
+      - name: Upload Dukor EXE and source
         uses: actions/upload-artifact@v4
         with:
-          name: DUKOR-AFK-Client
-          path: DUKOR-AFK-Client.zip
+          name: Dukor-Windows-Portable
+          path: Dukor-Windows-Portable.zip
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
