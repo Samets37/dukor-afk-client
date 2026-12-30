@@ -40,6 +40,28 @@ jobs:
             git push origin $tag
           }
 
+      - name: Prepare GitHub release before publishing
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = node -p "require('./package.json').version"
+          $tag = "v$version"
+          gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag --title "Dukor $version" --notes "Dukor AFK Client $version" --repo $env:GITHUB_REPOSITORY
+            if ($LASTEXITCODE -ne 0) { throw "GitHub release could not be prepared." }
+          }
+
+          $assetNames = @(gh release view $tag --repo $env:GITHUB_REPOSITORY --json assets --jq '.assets[].name')
+          if ($LASTEXITCODE -ne 0) { throw "Could not list existing release assets." }
+          foreach ($assetName in $assetNames) {
+            if ($assetName -like "Dukor-$version-Setup.exe*" -or $assetName -eq "latest.yml") {
+              gh release delete-asset $tag $assetName --yes --repo $env:GITHUB_REPOSITORY
+              if ($LASTEXITCODE -ne 0) { throw "Could not remove stale release asset: $assetName" }
+            }
+          }
+
       - name: Install dependencies
         run: npm install
 
