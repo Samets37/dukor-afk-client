@@ -1,4 +1,6 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage, Tray, Menu, nativeImage } = require('electron');
+
+const { autoUpdater } = require('electron-updater');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -47,6 +49,35 @@ function showDukorWindow() {
     mainWindow.show();
     mainWindow.focus();
   }
+}
+
+
+function setupDukorAutoUpdater() {
+  if (!app.isPackaged) return;
+  // Private GitHub releases need a read-only token on the user's machine.
+  // The token is never embedded in the installer or written to logs.
+  const token = process.env.DUKOR_GITHUB_TOKEN || process.env.GH_TOKEN || '';
+  if (token) {
+    autoUpdater.requestHeaders = { Authorization: 'Bearer ' + token };
+  }
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.on('checking-for-update', () => console.log('[DUKOR] GitHub updates checking.'));
+  autoUpdater.on('update-available', info => {
+    console.log('[DUKOR] Update available:', info.version);
+    try { tray?.displayBalloon({ title: 'DUKOR güncellemesi', content: 'Yeni sürüm bulundu, indiriliyor.' }); } catch {}
+  });
+  autoUpdater.on('update-not-available', () => console.log('[DUKOR] App is up to date.'));
+  autoUpdater.on('update-downloaded', info => {
+    console.log('[DUKOR] Update downloaded:', info.version, 'It will install when the app quits.');
+    try { tray?.displayBalloon({ title: 'DUKOR güncellemesi hazır', content: 'Güncelleme indirildi. Uygulamadan tamamen çıkınca kurulacak.' }); } catch {}
+  });
+  autoUpdater.on('error', error => {
+    console.warn('[DUKOR] Update check failed:', error?.message || 'Unknown error');
+  });
+  autoUpdater.checkForUpdates().catch(error => {
+    console.warn('[DUKOR] Update check failed:', error?.message || 'Unknown error');
+  });
 }
 
 function createDukorTray() {
@@ -237,6 +268,7 @@ app.whenReady().then(async () => {
   botManager.on('event', sendToRenderer);
   registerIpc();
   await createDukorTray();
+  setupDukorAutoUpdater();
   createWindow();
 
   app.on('activate', async () => {
