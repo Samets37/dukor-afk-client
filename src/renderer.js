@@ -122,7 +122,7 @@ function renderServerDialog(id, dialog) {
   $('#server-dialog-hint').textContent='Girdiğin bilgiler bu oturum için kullanılır; Dukor bunları kaydetmez.';
   if(!modal.open)modal.showModal();
 }
-function selectPage(page) { state.page=page;$('.tab').forEach(x=>x.classList.toggle('active',x.dataset.page===page));$('.page').forEach(x=>x.classList.toggle('active',x.id==='page-'+page));moveTabIndicator();if(page==='chat')renderChat();if(page==='inventory')refreshInventory();if(page==='stats')renderStats();if(page==='automation')renderWorldMap(); }
+function selectPage(page) { state.page=page;$$('.tab').forEach(x=>x.classList.toggle('active',x.dataset.page===page));$$('.page').forEach(x=>x.classList.toggle('active',x.id==='page-'+page));moveTabIndicator();if(page==='chat')renderChat();if(page==='inventory')refreshInventory();if(page==='stats')renderStats();if(page==='automation')renderWorldMap(); }
 async function refreshInventory() { if(!profile()){state.inventory=[];renderInventory();return;} const rows=await invoke(()=>window.dukor.inventory(state.currentId)); if(rows){state.inventory=rows;renderInventory();} }
 function fillVersions() { const select=$('#profile-version'); select.replaceChildren(); VERSION_OPTIONS.forEach(v=>{const label=v==='auto'?'Otomatik algılama':(v.startsWith('26.')&&v!=='26.1'?v+' • deneysel 26.x motoru':v);const o=el('option','',label);o.value=v;select.append(o);}); }
 function openProfileDialog(p=null) {
@@ -237,7 +237,7 @@ function wire() {
   $('#auto-home-toggle').onchange=async e=>{const p=profile();if(!p)return;const saved=await invoke(()=>window.dukor.saveProfile({...p,autoHome:e.target.checked}));if(saved){const i=state.profiles.findIndex(x=>x.id===saved.id);if(i>=0)state.profiles[i]=saved;renderAccounts();}};
   $('#tpa-btn').onclick=()=>{const target=$('#player-target').value.trim();if(!target){toast('TPA için oyuncu adı yaz.');return;}sendQuick('/tpa '+target);};
   $('#sethome-btn').onclick=()=>sendQuick('/sethome');$('#home-btn').onclick=()=>sendQuick('/home');
-  $('.tab').forEach(x=>x.onclick=()=>selectPage(x.dataset.page));window.addEventListener('resize',moveTabIndicator);$('#server-dialog-dismiss').onclick=()=>$('#server-dialog').close();$('#server-dialog-form').onsubmit=e=>e.preventDefault();
+  $$('.tab').forEach(x=>x.onclick=()=>selectPage(x.dataset.page));window.addEventListener('resize',moveTabIndicator);$('#server-dialog-dismiss').onclick=()=>$('#server-dialog').close();$('#server-dialog-form').onsubmit=e=>e.preventDefault();
   $('#chat-form').onsubmit=async e=>{e.preventDefault();const msg=$('#chat-input').value.trim();if(!msg||!state.currentId)return;const sent=await invoke(()=>window.dukor.send(state.currentId,msg));if(sent!==null)$('#chat-input').value='';};
   $('#send-all-btn').onclick=async()=>{const msg=$('#chat-input').value.trim();if(!msg){toast('Önce mesaj yaz.');return;}const result=await invoke(()=>window.dukor.sendAll(msg),'Bağlı hesaplara gönderildi.');if(result)$('#chat-input').value='';};
   $('#chat-filter').oninput=renderChat;$('#clear-chat-btn').onclick=()=>{state.logs.set(state.currentId,[]);renderChat();};
