@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   test-and-build:
@@ -30,6 +30,7 @@ jobs:
       - name: Build portable EXE
         shell: pwsh
         env:
+          GH_TOKEN: ${{ github.token }}
           DEBUG: electron-builder
           NODE_OPTIONS: --max-old-space-size=4096
         run: npm run dist:win
@@ -45,7 +46,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path "delivery/Sources/src/core" | Out-Null
           New-Item -ItemType Directory -Force -Path "delivery/Sources/assets" | Out-Null
           New-Item -ItemType Directory -Force -Path "delivery/Sources/tests" | Out-Null
-          Copy-Item $exe.FullName "delivery/Dukor.exe"
+          Copy-Item $exe.FullName "delivery/Dukor-Setup.exe"
           Copy-Item "package.json" "delivery/Sources/"
           Copy-Item "README.md" "delivery/Sources/"
           Copy-Item "electron/*" "delivery/Sources/electron/"
@@ -55,7 +56,7 @@ jobs:
           Copy-Item "assets/*" "delivery/Sources/assets/"
           Copy-Item "tests/*" "delivery/Sources/tests/"
           Compress-Archive -Path "delivery/*" -DestinationPath "Dukor-Windows-Setup.zip" -Force
-          Get-Item "delivery/Dukor.exe" | Format-List Name,Length
+          Get-Item "delivery/Dukor-Setup.exe" | Format-List Name,Length
 
       - name: Upload Dukor EXE and source
         uses: actions/upload-artifact@v4
