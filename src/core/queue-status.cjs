@@ -16,7 +16,7 @@ function parseQueuePosition(input) {
     { regex: /\b(?:you are|you're|youre)\s+(?:currently\s+)?(?:in\s+(?:the\s+)?queue\s+at\s+)?(?:position|number|no\.?)\s*[:#=\-]?\s*#?(\d{1,7})\b/i, ahead: false },
     { regex: /\b(?:you are|you're|youre)\s+#?(\d{1,7})(?:st|nd|rd|th)?\s+(?:in|of)\s+(?:the\s+)?(?:queue|line)\b/i, ahead: false },
     { regex: /(?:sırada|sirada|kuyrukta)\s*(?:#|no\.?|numara(?:sı|si)?|:)?\s*(\d{1,7})/i, ahead: false },
-    { regex: /(?:sıra|sira|kuyruk)\s*(?:no\.?|numarası|numarasi|:|#)\s*(\d{1,7})/i, ahead: false },
+    { regex: /(?:sıra|sira|kuyruk)\s*(?:no\.?\s*[:#=\-]?|numarası\s*[:#=\-]?|numarasi\s*[:#=\-]?|[:#=])\s*(\d{1,7})/i, ahead: false },
     { regex: /\b(\d{1,7})\s+(?:players|player|oyuncu)\s+(?:are\s+)?(?:ahead(?:\s+of\s+you)?|önünüzde|onunuzde)\b/i, ahead: true }
   ];
   for (const pattern of patterns) {
