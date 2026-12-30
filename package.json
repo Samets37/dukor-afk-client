@@ -1,6 +1,6 @@
 {
   "name": "dukor-afk-client",
-  "version": "1.2.3",
+  "version": "1.2.4",
   "description": "Dukor - multi-account Minecraft Java AFK desktop client",
   "productName": "Dukor",
   "private": true,
@@ -21,7 +21,8 @@
     "mineflayer": "4.39.1",
     "socks": "2.8.11",
     "@wp2508/mineflayer": "4.42.11",
-    "electron-updater": "^6.6.2"
+    "electron-updater": "^6.6.2",
+    "prismarine-nbt": "^2.0.0"
   },
   "devDependencies": {
     "electron": "45.8.3",

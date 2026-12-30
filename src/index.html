@@ -40,7 +40,7 @@
           <button class="btn btn-primary full-width" id="add-account-btn"><span class="btn-symbol">＋</span> Yeni Hesap Ekle</button>
           <button class="btn btn-secondary full-width" id="connect-all-btn"><span class="btn-symbol">▶</span> Tüm Hesaplara Gir</button>
           <div class="sidebar-meta">
-            <span class="version-badge">DUKOR <b>1.2.3</b></span>
+            <span class="version-badge">DUKOR <b>1.2.4</b></span>
             <span>JAVA EDITION</span>
           </div>
         </div>
@@ -80,6 +80,7 @@
         </section>
 
         <nav class="tabbar" aria-label="Dukor bölümleri">
+          <span class="tab-indicator" id="tab-indicator" aria-hidden="true"></span>
           <button class="tab active" data-page="chat"><span>▤</span> Sunucu Sohbeti</button>
           <button class="tab" data-page="inventory"><span>▦</span> Envanter</button>
           <button class="tab" data-page="automation"><span>⌘</span> Otomasyon</button>
@@ -147,20 +148,30 @@ move stop</textarea>
                 </div>
               </div>
             </div>
-            <div class="panel movement-panel">
-              <div class="panel-heading"><div><h2>Hareket Kontrolleri</h2><p>Seçili bot için temel yönlendirme</p></div></div>
-              <div class="movement-pad">
-                <button data-move="forward">▲</button>
-                <button data-move="left">◀</button>
-                <button data-move="stop" class="move-stop">■</button>
-                <button data-move="right">▶</button>
-                <button data-move="back">▼</button>
+            <div class="automation-side">
+              <section class="panel minimap-panel">
+                <div class="panel-heading">
+                  <div><h2>Dünya Haritası</h2><p>Karakterinin çevresinin kuş bakışı görünümü</p></div>
+                  <span class="micro-badge">CANLI</span>
+                </div>
+                <canvas id="world-map" width="320" height="320" aria-label="Minecraft dünyasının üstten görünümü"></canvas>
+                <div class="map-footer"><strong id="map-coords">Konum bekleniyor</strong><span>KUZEY ↑</span></div>
+              </section>
+              <div class="panel movement-panel">
+                <div class="panel-heading"><div><h2>Hareket Kontrolleri</h2><p>Seçili bot için temel yönlendirme</p></div></div>
+                <div class="movement-pad">
+                  <button data-move="forward">▲</button>
+                  <button data-move="left">◀</button>
+                  <button data-move="stop" class="move-stop">■</button>
+                  <button data-move="right">▶</button>
+                  <button data-move="back">▼</button>
+                </div>
+                <div class="movement-actions">
+                  <button class="btn btn-quick" id="jump-btn">↑ Zıpla</button>
+                  <label class="switch-label"><span>Sneak</span><input id="sneak-toggle" type="checkbox"><span class="switch"></span></label>
+                </div>
+                <p class="fine-print">Hareket ve anti-AFK ayarlarını yalnızca sunucunun izin verdiği durumlarda kullan.</p>
               </div>
-              <div class="movement-actions">
-                <button class="btn btn-quick" id="jump-btn">↑ Zıpla</button>
-                <label class="switch-label"><span>Sneak</span><input id="sneak-toggle" type="checkbox"><span class="switch"></span></label>
-              </div>
-              <p class="fine-print">Hareket ve anti-AFK ayarlarını yalnızca sunucunun izin verdiği durumlarda kullan.</p>
             </div>
           </div>
         </section>
@@ -261,6 +272,14 @@ move stop</textarea>
   <dialog id="msa-dialog" class="modal compact-modal">
     <div class="modal-header"><div><span class="eyebrow">MICROSOFT OTURUMU</span><h2>Hesabını doğrula</h2></div><button class="icon-btn" type="button" data-close="msa-dialog">×</button></div>
     <div class="msa-content"><p>Microsoft cihaz kodu ile giriş istendi. Aşağıdaki kodu Microsoft sayfasına gir.</p><div class="device-code" id="device-code">--------</div><button class="btn btn-primary full-width" id="open-ms-btn">Microsoft giriş sayfasını aç</button><p class="fine-print" id="msa-url"></p></div>
+  </dialog>
+
+  <dialog id="server-dialog" class="modal compact-modal server-dialog-modal">
+    <form id="server-dialog-form" method="dialog">
+      <div class="modal-header"><div><span class="eyebrow">SUNUCU DOĞRULAMASI</span><h2 id="server-dialog-title">Giriş / Kayıt</h2></div><button class="icon-btn" type="button" id="server-dialog-dismiss" aria-label="Kapat">×</button></div>
+      <div class="server-dialog-content"><p id="server-dialog-description">Sunucunun gönderdiği doğrulama formu.</p><div id="server-dialog-inputs" class="server-dialog-inputs"></div></div>
+      <div class="modal-footer"><span class="fine-print" id="server-dialog-hint">Bilgiler sadece butona bastığında gönderilir.</span><div id="server-dialog-actions" class="button-row"></div></div>
+    </form>
   </dialog>
 
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>

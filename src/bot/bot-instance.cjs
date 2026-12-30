@@ -10,41 +10,35 @@ const { createSocksConnector } = require('./proxy-connector.cjs');
 const { normalizeVersion } = require('../core/version-catalog.cjs');
 const { simplifyChatMessage } = require('../core/chat-format.cjs');
 const { parseQueuePosition } = require('../core/queue-status.cjs');
+const nbt = require('prismarine-nbt');
+const { prepareDialogView, buildDialogNbt, normalizeType } = require('../core/dialog-utils.cjs');
 
 function describeKickReason(reason) {
   if (reason == null) return 'Sunucu kick nedeni göndermedi.';
   if (typeof reason === 'string') return simplifyChatMessage(reason);
-
-  // Modern protocol kick packets may expose a structured chat component,
-  // not a primitive string. Never coerce it to "[object Object]".
   const readable = [];
-  const visit = value => {
-    if (typeof value === 'string') {
-      if (value.trim()) readable.push(simplifyChatMessage(value));
-      return;
+  const visit = (value, depth = 0) => {
+    if (depth > 16 || value == null) return;
+    if (typeof value === 'string') { if (value.trim()) readable.push(simplifyChatMessage(value)); return; }
+    if (Array.isArray(value)) { for (const item of value) visit(item, depth + 1); return; }
+    if (typeof value !== 'object') return;
+    if (typeof value.type === 'string' && Object.prototype.hasOwnProperty.call(value, 'value')) {
+      if (value.type === 'string') { visit(value.value, depth + 1); return; }
+      if (value.type === 'compound') { visit(value.value, depth + 1); return; }
+      if (value.type === 'list') { visit(value.value?.value ?? value.value, depth + 1); return; }
     }
-    if (Array.isArray(value)) {
-      for (const item of value) visit(item);
-      return;
-    }
-    if (!value || typeof value !== 'object') return;
-    if (typeof value.text === 'string') visit(value.text);
-    if (typeof value.translate === 'string') visit(value.translate);
-    if (typeof value.keybind === 'string') visit(value.keybind);
-    if (typeof value.selector === 'string') visit(value.selector);
-    if (typeof value.score?.value === 'string') visit(value.score.value);
-    if (Array.isArray(value.with)) visit(value.with);
-    if (Array.isArray(value.extra)) visit(value.extra);
+    for (const key of ['text','translate','keybind','selector','with','extra','contents']) if (value[key] !== undefined) visit(value[key], depth + 1);
+    if (typeof value.score?.value === 'string') visit(value.score.value, depth + 1);
+    const styleKeys = new Set(['color','bold','italic','underlined','strikethrough','obfuscated','insertion','font','clickEvent','hoverEvent']);
+    for (const [key, child] of Object.entries(value)) if (!styleKeys.has(key) && !['text','translate','keybind','selector','with','extra','contents','score'].includes(key)) visit(child, depth + 1);
   };
   visit(reason);
-
+  const text = [...new Set(readable)].join(' ').trim();
+  if (text) return text;
   let raw;
   try { raw = JSON.stringify(reason); } catch { raw = String(reason); }
-  const text = [...new Set(readable)].join(' ').trim();
-  if (text) return raw && raw !== '{}' ? text + ' | raw=' + raw : text;
   return 'Yapılandırılmış kick nedeni: ' + (raw || '[serialize edilemedi]');
 }
-
 class BotInstance extends EventEmitter {
   constructor(profile, { appDataPath, getSettings = () => ({}) }) {
     super();
@@ -67,6 +61,10 @@ class BotInstance extends EventEmitter {
     this.queueStartedAt = null;
     this.queuePosition = null;
     this.queueWaitTimer = null;
+    this.mapTimer = null;
+    this.miniMap = null;
+    this.miniMapSignature = '';
+    this.activeDialog = null;
   }
 
   snapshot() {
@@ -86,6 +84,7 @@ class BotInstance extends EventEmitter {
         y: Number(bot.entity.position.y.toFixed(2)),
         z: Number(bot.entity.position.z.toFixed(2))
       } : null,
+      miniMap: this.miniMap,
       uptimeMs: this.startedAt ? Date.now() - this.startedAt : 0,
       reconnectCount: this.retryCount,
       queuePosition: this.queuePosition,
@@ -114,6 +113,10 @@ class BotInstance extends EventEmitter {
     if (this._connecting || this.status === 'online') return;
     if (this.reconnectTimer) { clearTimeout(this.reconnectTimer); this.reconnectTimer = null; }
     this._connecting = true;
+    this._spawned = false;
+    this.miniMap = null;
+    this.miniMapSignature = '';
+    this.activeDialog = null;
     this.setStatus('connecting');
     this.lastError = '';
 
@@ -196,6 +199,7 @@ class BotInstance extends EventEmitter {
       this.startAuthMeAndHome(bot);
       this.startAntiAfk();
       this.emit('event', { type: 'inventory', id: this.profile.id, items: this.getInventory() });
+      this.startMiniMapUpdates();
       this.emit('event', { type: 'state', id: this.profile.id, state: this.snapshot() });
     });
 
@@ -211,6 +215,10 @@ class BotInstance extends EventEmitter {
     });
 
     bot.on('bossBar', data => this.updateQueuePosition(data?.title ?? data));
+
+    // Dedicated Dialog packets bypass the chat stream entirely.
+    bot._client?.on('show_dialog', packet => this.handleServerDialog(packet));
+    bot._client?.on('clear_dialog', () => this.clearServerDialog());
 
     bot.on('kicked', (reason, loggedIn) => {
       if (!this._spawned) this._serverKickedBeforeSpawn = true;
@@ -252,6 +260,95 @@ class BotInstance extends EventEmitter {
         this.scheduleReconnect();
       }
     });
+  }
+
+  handleServerDialog(packet) {
+    try {
+      const raw = packet?.dialog ?? packet;
+      const isNbtTag = raw && ['compound','list','string'].includes(raw.type) && Object.prototype.hasOwnProperty.call(raw, 'value');
+      const dialog = isNbtTag ? nbt.simplify(raw) : raw;
+      const view = prepareDialogView(dialog);
+      this.activeDialog = view;
+      this.log('Sunucudan doğrulama formu alındı: ' + view.title, 'system');
+      this.emit('event', { type: 'server-dialog', id: this.profile.id, dialog: {
+        title: view.title, body: view.body, inputs: view.inputs, afterAction: view.afterAction,
+        actions: view.actions.map(action => ({ label: action.label, tooltip: action.tooltip, supported: action.supported }))
+      }});
+    } catch (error) {
+      this.log('Sunucu doğrulama ekranı okunamadı: ' + error.message, 'warning');
+      this.emit('event', { type: 'server-dialog-error', id: this.profile.id, message: 'Sunucu doğrulama ekranı alındı ancak bu form türü okunamadı.' });
+    }
+  }
+
+  clearServerDialog() {
+    this.activeDialog = null;
+    this.emit('event', { type: 'dialog-close', id: this.profile.id });
+  }
+
+  submitServerDialog(actionIndex, suppliedValues = {}) {
+    if (!this.bot || !this.activeDialog) throw new Error('Gönderilecek bir sunucu doğrulama ekranı bulunamadı.');
+    if (!Number.isInteger(actionIndex) || actionIndex < 0 || actionIndex >= this.activeDialog.actions.length) throw new Error('Doğrulama düğmesi geçersiz.');
+    const entry = this.activeDialog.actions[actionIndex];
+    if (!entry?.supported) throw new Error('Bu sunucu doğrulama düğmesi henüz desteklenmiyor.');
+    const values = {};
+    for (const field of this.activeDialog.inputs) {
+      if (!/^[A-Za-z0-9_]{1,64}$/.test(field.key)) throw new Error('Sunucu formundaki alan anahtarı geçersiz.');
+      let value = Object.prototype.hasOwnProperty.call(suppliedValues, field.key) ? suppliedValues[field.key] : field.initial;
+      if (field.type === 'boolean') value = Boolean(value);
+      else if (field.type === 'number_range') {
+        value = Number(value);
+        if (!Number.isFinite(value) || value < field.min || value > field.max) throw new Error(field.label + ' değeri geçersiz.');
+      } else {
+        value = String(value ?? '').replace(/[\r\n]/g, ' ').slice(0, field.maxLength || 2048);
+        if (field.type === 'single_option' && field.options.length && !field.options.some(option => option.value === value)) throw new Error(field.label + ' seçimi geçersiz.');
+      }
+      values[field.key] = value;
+    }
+
+    const action = entry.action, type = normalizeType(action.type);
+    if (type === 'dynamic/run_command') {
+      if (this.bot._client?.state !== 'play') throw new Error('Sunucu komut girişi henüz hazır değil; doğrulama ekranını kapatma ve yeniden dene.');
+      const command = String(action.template).replace(/\$\(([A-Za-z0-9_]+)\)/g, (_match, key) => String(values[key] ?? '').replace(/[\r\n]/g, ' ')).replace(/[\r\n]/g, ' ').trim();
+      if (!command || command.length > 256) throw new Error('Sunucu komutu boş veya 256 karakterden uzun.');
+      this.bot.chat(command);
+    } else if (type === 'run_command') {
+      if (this.bot._client?.state !== 'play') throw new Error('Sunucu komut girişi henüz hazır değil; doğrulama ekranını kapatma ve yeniden dene.');
+      const command = String(action.command || '').replace(/[\r\n]/g, ' ').trim();
+      if (!command || command.length > 256) throw new Error('Sunucu komutu geçersiz.');
+      this.bot.chat(command);
+    } else if (type === 'dynamic/custom' || type === 'custom') {
+      if (!this.bot._client || typeof this.bot._client.write !== 'function') throw new Error('Sunucu doğrulama kanalı kullanılamıyor.');
+      const payload = buildDialogNbt(action, this.activeDialog.inputs, values);
+      this.bot._client.write('custom_click_action', { id: action.id, nbt: payload });
+    } else throw new Error('Sunucu doğrulama düğmesi desteklenmiyor: ' + type);
+
+    this.log('Sunucu doğrulama yanıtı gönderildi.', 'system');
+    if (this.activeDialog.afterAction !== 'none') this.clearServerDialog();
+    return true;
+  }
+
+  refreshMiniMap() {
+    const activeBot=this.bot,position=activeBot?.entity?.position;
+    if(!position||typeof activeBot.blockAt!=='function'){this.miniMap=null;return null;}
+    const size=13,radius=Math.floor(size/2),base=position.floored(),tiles=[];
+    for(let dz=-radius;dz<=radius;dz++)for(let dx=-radius;dx<=radius;dx++){
+      try{const block=activeBot.blockAt(base.offset(dx,-1,dz));tiles.push(block?(block.name||'unknown'):null);}catch{tiles.push(null);}
+    }
+    this.miniMap={size,tiles,loadedCount:tiles.filter(tile=>tile!==null).length,position:{x:Number(position.x.toFixed(2)),y:Number(position.y.toFixed(2)),z:Number(position.z.toFixed(2))},yaw:Number(activeBot.entity.yaw)||0,dimension:String(activeBot.game?.dimension??'unknown')};
+    return this.miniMap;
+  }
+
+  startMiniMapUpdates() {
+    if(this.mapTimer)clearInterval(this.mapTimer);
+    const publish=()=>{
+      if(!this.bot||this.status!=='online')return;
+      const map=this.refreshMiniMap();
+      const signature=map?[Math.floor(map.position.x),Math.floor(map.position.y),Math.floor(map.position.z),Math.round(map.yaw*20),map.tiles.join('|')].join(':'):'';
+      if(signature===this.miniMapSignature)return;
+      this.miniMapSignature=signature;
+      this.emit('event',{type:'minimap',id:this.profile.id,map});
+    };
+    publish();this.mapTimer=setInterval(publish,1400);
   }
 
   updateQueuePosition(value) {
@@ -334,6 +431,9 @@ class BotInstance extends EventEmitter {
 
   stopTimers() {
     this.clearQueueWaitTimer();
+    if(this.mapTimer)clearInterval(this.mapTimer);
+    this.mapTimer=null;this.miniMap=null;this.miniMapSignature='';
+    if(this.activeDialog)this.clearServerDialog();
     if (this.antiAfkTimer) clearInterval(this.antiAfkTimer);
     this.antiAfkTimer = null;
     if (this.bot) {

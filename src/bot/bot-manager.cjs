@@ -88,6 +88,12 @@ class BotManager extends EventEmitter {
     return instance?.getInventory() ?? [];
   }
 
+  submitServerDialog(id, actionIndex, values) {
+    const instance = this.bots.get(id);
+    if (!instance) throw new Error('Hesap bulunamadı.');
+    return instance.submitServerDialog(actionIndex, values);
+  }
+
   async runScript(id, source) {
     const instance = this.requireOnline(id);
     this.stopScript(id);

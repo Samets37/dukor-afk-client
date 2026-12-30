@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld('dukor', Object.freeze({
   sendAll: (message, ids) => invoke('bots:send-all', message, ids),
   action: (id, name, value) => invoke('bots:action', id, name, value),
   inventory: id => invoke('bots:inventory', id),
+  submitDialog: (id, actionIndex, values) => invoke('bots:dialog-submit', id, actionIndex, values),
   runScript: (id, source) => invoke('bots:run-script', id, source),
   stopScript: id => invoke('bots:stop-script', id),
 

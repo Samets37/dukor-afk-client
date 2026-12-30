@@ -79,7 +79,7 @@ function prepareDialogView(dialog) {
     return {
       label: plainText(entry?.label) || plainText(action?.label) || 'Devam',
       tooltip: plainText(entry?.tooltip),
-      supported: supportedAction(action),
+      supported: supportedAction(action) && inputs.every(field => ['text','boolean','single_option','number_range'].includes(field.type)),
       action
     };
   });

@@ -1,5 +1,5 @@
 const VERSION_OPTIONS = ['auto','1.8.9','1.12.2','1.16.5','1.18.2','1.20.1','1.20.4','1.21.1','1.21.4','1.21.11','26.1','26.2','26.3','26.4','26.4.1'];
-const state = { profiles: [], bots: new Map(), logs: new Map(), inventory: [], currentId: null, page: 'chat', settings: {backgroundOverlay:0.72,connectGapMs:1400,accentColor:'#ff6a00',queueWaitMinutes:120}, secureStorageAvailable:false, authUrl:null };
+const state = { profiles: [], bots: new Map(), logs: new Map(), inventory: [], dialogs: new Map(), currentId: null, page: 'chat', settings: {backgroundOverlay:0.72,connectGapMs:1400,accentColor:'#ff6a00',queueWaitMinutes:120}, secureStorageAvailable:false, authUrl:null };
 const $ = s => document.querySelector(s);
 const $$ = s => Array.from(document.querySelectorAll(s));
 const el = (tag, cls, text) => { const n=document.createElement(tag); if(cls)n.className=cls; if(text!==undefined)n.textContent=text; return n; };
@@ -38,9 +38,9 @@ function renderSelected() {
   $('#selected-connect-btn').classList.toggle('btn-danger-outline',!!(b&&b.status==='online')); $('#selected-connect-btn').classList.toggle('btn-primary',!(b&&b.status==='online'));
   $('#auto-home-toggle').disabled=!p; $('#auto-home-toggle').checked=!!(p&&p.autoHome); $('#inventory-account').textContent=p?p.username.toUpperCase():'HESAP SEÇİLMEDİ';
   $('#footer-status').replaceChildren(el('i','footer-dot'),document.createTextNode(p?(statusText(b&&b.status).toUpperCase()+' • '+p.host+':'+p.port):'BEKLENİYOR • Henüz bağlantı yok'));
-  $('.main-footer').classList.toggle('connected',!!(b&&b.status==='online')); renderStats(); renderQueueInfo();
+  $('.main-footer').classList.toggle('connected',!!(b&&b.status==='online')); renderStats(); renderQueueInfo(); renderWorldMap();
 }
-function selectAccount(id) { state.currentId=id; renderAccounts(); renderSelected(); renderChat(); renderInventory(); }
+function selectAccount(id) { state.currentId=id; renderAccounts(); renderSelected(); renderChat(); renderInventory(); const pending=id?state.dialogs.get(id):null; if(pending)renderServerDialog(id,pending); else if($('#server-dialog').open)$('#server-dialog').close(); }
 function appendChat(id,item) { if(!state.logs.has(id))state.logs.set(id,[]); const lines=state.logs.get(id); lines.push(item); if(lines.length>1200)lines.splice(0,lines.length-1200); if(id===state.currentId&&state.page==='chat') { const f=$('#chat-filter').value.trim().toLowerCase(); if(!f||String(item.message).toLowerCase().includes(f))appendChatNode(item); updateChatEmpty(); } }
 function appendChatNode(item) { const log=$('#chat-log'); const empty=log.querySelector('.empty-state'); if(empty)empty.remove(); const row=el('div','chat-line '+(item.level||'')); row.append(el('span','time',new Date(item.at||Date.now()).toLocaleTimeString('tr-TR')),document.createTextNode(item.message||'')); log.append(row); while(log.children.length>1200)log.firstElementChild.remove(); log.scrollTop=log.scrollHeight; }
 function renderChat() { const log=$('#chat-log'); log.replaceChildren(); const lines=state.logs.get(state.currentId)||[], f=$('#chat-filter').value.trim().toLowerCase(); lines.filter(x=>!f||String(x.message).toLowerCase().includes(f)).forEach(appendChatNode); updateChatEmpty(); }
@@ -48,7 +48,81 @@ function updateChatEmpty() { const log=$('#chat-log'); if(log.children.length)re
 function renderInventory() { const grid=$('#inventory-grid'); grid.replaceChildren(); for(let i=0;i<45;i++){const item=state.inventory[i],filled=!!(item&&item.name&&item.count>0),slot=el('div','inventory-slot '+(filled?'filled':'')); slot.append(el('span','slot-number','SLOT '+(i+1)),el('span','item-name',filled?item.displayName:'Boş'),el('span','item-count',filled?'×'+item.count:'')); if(filled)slot.title=item.displayName+' | '+item.name+' | '+item.count; grid.append(slot);} }
 function uptime(ms) { if(!ms)return '—'; const s=Math.floor(ms/1000); return [Math.floor(s/3600),Math.floor((s%3600)/60),s%60].map(x=>String(x).padStart(2,'0')).join(':'); }
 function renderStats() { const b=bot(); $('#stat-status').textContent=statusText(b&&b.status).toUpperCase(); $('#stat-ping').textContent=b&&b.ping!=null?b.ping+' ms':'—'; $('#stat-health').textContent=b&&b.health!=null?b.health+' ♥ / '+(b.food??'—'):'—'; $('#stat-uptime').textContent=uptime(b&&b.uptimeMs); $('#stat-position').textContent=b&&b.position?[b.position.x,b.position.y,b.position.z].join(' / '):'—'; $('#stat-reconnect').textContent=String(b&&b.reconnectCount||0); }
-function selectPage(page) { state.page=page; $$('.tab').forEach(x=>x.classList.toggle('active',x.dataset.page===page)); $$('.page').forEach(x=>x.classList.toggle('active',x.id==='page-'+page)); if(page==='chat')renderChat(); if(page==='inventory')refreshInventory(); if(page==='stats')renderStats(); }
+function moveTabIndicator() {
+  const nav=$('.tabbar'), active=nav?.querySelector('.tab.active'), marker=$('#tab-indicator');
+  if(!nav||!active||!marker)return;
+  marker.style.width=Math.max(0,active.offsetWidth-18)+'px';
+  marker.style.transform='translateX('+(active.offsetLeft+9)+'px)';
+}
+function blockMapColor(name) {
+  if(!name)return '#17191e';
+  const n=String(name).toLowerCase();
+  if(n==='air'||n.endsWith(':air'))return '#292c31';
+  if(/water|kelp|seagrass|bubble/.test(n))return '#285b78';
+  if(/lava|fire|magma/.test(n))return '#a95027';
+  if(/grass|leaves|moss|fern|flower|vine|azalea|sapling|crop|wheat|cactus|bamboo/.test(n))return '#426c45';
+  if(/sand|sandstone|terracotta|clay/.test(n))return '#a68d5e';
+  if(/snow|ice|powder_snow/.test(n))return '#a7c8d5';
+  if(/log|wood|planks|stem|hyphae|fence|door|trapdoor/.test(n))return '#77553b';
+  if(/dirt|mud|mycelium|podzol|soul_soil/.test(n))return '#795b43';
+  if(/stone|cobble|deepslate|ore|andesite|diorite|granite|tuff|bedrock|brick|concrete|gravel/.test(n))return '#666d76';
+  return '#555c65';
+}
+function renderWorldMap() {
+  if(state.page!=='automation')return;
+  const canvas=$('#world-map'); if(!canvas)return;
+  const context=canvas.getContext('2d'); if(!context)return;
+  const b=bot(), map=b?.miniMap, width=canvas.width, height=canvas.height;
+  context.clearRect(0,0,width,height);context.fillStyle='#15171b';context.fillRect(0,0,width,height);
+  if(map&&Number.isInteger(map.size)&&Array.isArray(map.tiles)&&map.tiles.length===map.size*map.size) {
+    const size=map.size,cell=width/size;
+    for(let z=0;z<size;z++)for(let x=0;x<size;x++){context.fillStyle=blockMapColor(map.tiles[z*size+x]);context.fillRect(x*cell+1,z*cell+1,cell-2,cell-2);}
+    context.strokeStyle='rgba(255,255,255,.075)';context.lineWidth=1;
+    for(let i=0;i<=size;i++){const p=i*cell;context.beginPath();context.moveTo(p,0);context.lineTo(p,height);context.stroke();context.beginPath();context.moveTo(0,p);context.lineTo(width,p);context.stroke();}
+    const cx=width/2,cy=height/2,yaw=Number(map.yaw)||0,dx=-Math.sin(yaw),dy=Math.cos(yaw),px=-dy,py=dx;
+    context.beginPath();context.moveTo(cx+dx*26,cy+dy*26);context.lineTo(cx-dx*13+px*11,cy-dy*13+py*11);context.lineTo(cx-dx*13-px*11,cy-dy*13-py*11);context.closePath();
+    context.fillStyle='#fff';context.shadowColor='rgba(0,0,0,.8)';context.shadowBlur=7;context.fill();context.shadowBlur=0;
+    context.beginPath();context.arc(cx,cy,5,0,Math.PI*2);context.fillStyle=getComputedStyle(document.documentElement).getPropertyValue('--orange').trim()||'#ff6a00';context.fill();
+    const p=map.position||b?.position;$('#map-coords').textContent=p?('X '+Math.round(p.x)+'  ·  Y '+Math.round(p.y)+'  ·  Z '+Math.round(p.z)):'Konum bekleniyor';
+  } else {
+    context.strokeStyle='rgba(255,255,255,.08)';context.lineWidth=1;
+    for(let i=1;i<8;i++){const p=i*width/8;context.beginPath();context.moveTo(p,0);context.lineTo(p,height);context.stroke();context.beginPath();context.moveTo(0,p);context.lineTo(width,p);context.stroke();}
+    $('#map-coords').textContent=b?.status==='online'?'Harita verisi yükleniyor':'Dünya bağlantısı bekleniyor';
+  }
+}
+function renderServerDialog(id, dialog) {
+  if(id!==state.currentId)return;
+  const modal=$('#server-dialog');if(!modal)return;
+  $('#server-dialog-title').textContent=dialog.title||'Sunucu doğrulaması';
+  $('#server-dialog-description').textContent=dialog.body||'Sunucunun gönderdiği doğrulama formunu doldur.';
+  $('#server-dialog-inputs').replaceChildren();
+  for(const field of dialog.inputs||[]) {
+    const wrapper=el('label','server-dialog-field');wrapper.append(el('span','',field.label||field.key));
+    let input;
+    if(field.type==='boolean'){input=document.createElement('input');input.type='checkbox';input.checked=Boolean(field.initial);}
+    else if(field.type==='single_option'&&field.options?.length){input=document.createElement('select');for(const option of field.options){const opt=el('option','',option.label||option.value);opt.value=option.value;input.append(opt);}if(field.initial!==undefined)input.value=String(field.initial);}
+    else if(field.type==='number_range'){input=document.createElement('input');input.type='number';input.min=String(field.min);input.max=String(field.max);input.step=String(field.step);input.value=String(field.initial??field.min);}
+    else if(field.type==='text'&&field.multiline){input=document.createElement('textarea');input.rows=Math.min(5,field.maxLines||3);input.maxLength=field.maxLength||2048;input.value=String(field.initial??'');}
+    else if(field.type==='text'){input=document.createElement('input');input.type=/pass|şifre|parola|password/i.test(field.key+' '+field.label)?'password':'text';input.maxLength=field.maxLength||128;input.autocomplete='off';input.value=String(field.initial??'');}
+    else {wrapper.append(el('small','server-dialog-unsupported','Bu alan türü henüz desteklenmiyor: '+field.type));$('#server-dialog-inputs').append(wrapper);continue;}
+    input.dataset.dialogKey=field.key;input.dataset.dialogType=field.type;wrapper.append(input);$('#server-dialog-inputs').append(wrapper);
+  }
+  const actions=$('#server-dialog-actions');actions.replaceChildren();
+  (dialog.actions||[]).forEach((action,index)=>{
+    const button=el('button','btn '+(index===0?'btn-primary':'btn-secondary'),action.label||'Devam');button.type='button';button.disabled=!action.supported;
+    if(!action.supported)button.title='Bu doğrulama düğmesi henüz desteklenmiyor.';
+    button.onclick=async()=>{
+      const values={};$('#server-dialog-inputs').querySelectorAll('[data-dialog-key]').forEach(input=>{const key=input.dataset.dialogKey,type=input.dataset.dialogType;values[key]=type==='boolean'?input.checked:type==='number_range'?Number(input.value):input.value;});
+      const result=await invoke(()=>window.dukor.submitDialog(id,index,values),'Doğrulama yanıtı sunucuya gönderildi.');
+      if(result&&dialog.afterAction!=='none')modal.close();
+    };
+    actions.append(button);
+  });
+  if(!actions.children.length)actions.append(el('span','fine-print','Sunucudan gelen form türü henüz desteklenmiyor.'));
+  $('#server-dialog-hint').textContent='Girdiğin bilgiler bu oturum için kullanılır; Dukor bunları kaydetmez.';
+  if(!modal.open)modal.showModal();
+}
+function selectPage(page) { state.page=page;$('.tab').forEach(x=>x.classList.toggle('active',x.dataset.page===page));$('.page').forEach(x=>x.classList.toggle('active',x.id==='page-'+page));moveTabIndicator();if(page==='chat')renderChat();if(page==='inventory')refreshInventory();if(page==='stats')renderStats();if(page==='automation')renderWorldMap(); }
 async function refreshInventory() { if(!profile()){state.inventory=[];renderInventory();return;} const rows=await invoke(()=>window.dukor.inventory(state.currentId)); if(rows){state.inventory=rows;renderInventory();} }
 function fillVersions() { const select=$('#profile-version'); select.replaceChildren(); VERSION_OPTIONS.forEach(v=>{const label=v==='auto'?'Otomatik algılama':(v.startsWith('26.')&&v!=='26.1'?v+' • deneysel 26.x motoru':v);const o=el('option','',label);o.value=v;select.append(o);}); }
 function openProfileDialog(p=null) {
@@ -86,11 +160,15 @@ async function handleEvent(evt) {
   if(evt.type==='status'||evt.type==='state'){if(evt.state)state.bots.set(evt.id,evt.state);renderAccounts();renderSelected();return;}
   if(evt.type==='log'||evt.type==='chat'){appendChat(evt.id,evt);return;}
   if(evt.type==='inventory'){if(evt.id===state.currentId){state.inventory=evt.items||[];renderInventory();}return;}
+  if(evt.type==='minimap'){const current=state.bots.get(evt.id)||{};current.miniMap=evt.map||null;state.bots.set(evt.id,current);if(evt.id===state.currentId)renderWorldMap();return;}
+  if(evt.type==='server-dialog'){state.dialogs.set(evt.id,evt.dialog);renderServerDialog(evt.id,evt.dialog);return;}
+  if(evt.type==='dialog-close'){state.dialogs.delete(evt.id);if(evt.id===state.currentId&&$('#server-dialog').open)$('#server-dialog').close();return;}
+  if(evt.type==='server-dialog-error'){if(evt.id===state.currentId)toast(evt.message||'Sunucu formu okunamadı.','error');return;}
   if(evt.type==='msa-code'){state.authUrl=evt.verificationUri;$('#device-code').textContent=evt.userCode||'--------';$('#msa-url').textContent=evt.verificationUri||'';$('#msa-dialog').showModal();}
 }
 async function loadState() {
   const s=await window.dukor.getState();state.profiles=s.profiles||[];state.bots=new Map((s.bots||[]).map(x=>[x.id,x]));state.settings=s.settings||state.settings;state.secureStorageAvailable=!!s.secureStorageAvailable;
-  setBackground(state.settings.backgroundData);$('#background-overlay').value=Math.round((state.settings.backgroundOverlay??.72)*100);$('#connect-gap').value=String(state.settings.connectGapMs??1400);renderAccounts();selectAccount(state.profiles[0]?.id||null);
+  setBackground(state.settings.backgroundData);$('#background-overlay').value=Math.round((state.settings.backgroundOverlay??.72)*100);$('#connect-gap').value=String(state.settings.connectGapMs??1400);renderAccounts();selectAccount(state.profiles[0]?.id||null);requestAnimationFrame(moveTabIndicator);
 }
 function openSettings() { $('#background-overlay').value=Math.round((state.settings.backgroundOverlay??.72)*100);$('#connect-gap').value=String(state.settings.connectGapMs??1400);$('#theme-color').value=state.settings.accentColor||'#ff6a00';$('#queue-wait-minutes').value=String(state.settings.queueWaitMinutes??120);$('#settings-dialog').showModal(); }
 function wire() {
@@ -103,7 +181,7 @@ function wire() {
   $('#auto-home-toggle').onchange=async e=>{const p=profile();if(!p)return;const saved=await invoke(()=>window.dukor.saveProfile({...p,autoHome:e.target.checked}));if(saved){const i=state.profiles.findIndex(x=>x.id===saved.id);if(i>=0)state.profiles[i]=saved;renderAccounts();}};
   $('#tpa-btn').onclick=()=>{const target=$('#player-target').value.trim();if(!target){toast('TPA için oyuncu adı yaz.');return;}sendQuick('/tpa '+target);};
   $('#sethome-btn').onclick=()=>sendQuick('/sethome');$('#home-btn').onclick=()=>sendQuick('/home');
-  $$('.tab').forEach(x=>x.onclick=()=>selectPage(x.dataset.page));
+  $('.tab').forEach(x=>x.onclick=()=>selectPage(x.dataset.page));window.addEventListener('resize',moveTabIndicator);$('#server-dialog-dismiss').onclick=()=>$('#server-dialog').close();$('#server-dialog-form').onsubmit=e=>e.preventDefault();
   $('#chat-form').onsubmit=async e=>{e.preventDefault();const msg=$('#chat-input').value.trim();if(!msg||!state.currentId)return;const sent=await invoke(()=>window.dukor.send(state.currentId,msg));if(sent!==null)$('#chat-input').value='';};
   $('#send-all-btn').onclick=async()=>{const msg=$('#chat-input').value.trim();if(!msg){toast('Önce mesaj yaz.');return;}const result=await invoke(()=>window.dukor.sendAll(msg),'Bağlı hesaplara gönderildi.');if(result)$('#chat-input').value='';};
   $('#chat-filter').oninput=renderChat;$('#clear-chat-btn').onclick=()=>{state.logs.set(state.currentId,[]);renderChat();};

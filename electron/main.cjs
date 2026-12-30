@@ -195,6 +195,19 @@ function registerIpc() {
     return true;
   });
   ipcMain.handle('bots:inventory', (_event, id) => botManager.inventory(requireString(id, 'Hesap kimliği', 80)));
+  ipcMain.handle('bots:dialog-submit', (_event, id, actionIndex, values) => {
+    requireString(id, 'Hesap kimliği', 80);
+    if (!Number.isInteger(actionIndex) || actionIndex < 0 || actionIndex > 64) throw new Error('Doğrulama düğmesi geçersiz.');
+    if (!values || typeof values !== 'object' || Array.isArray(values)) throw new Error('Doğrulama alanları geçersiz.');
+    const entries = Object.entries(values);
+    if (entries.length > 32) throw new Error('Doğrulama alanı sayısı sınırı aşıldı.');
+    for (const [key,value] of entries) {
+      if (!/^[A-Za-z0-9_]{1,64}$/.test(key)) throw new Error('Doğrulama alanı anahtarı geçersiz.');
+      if (typeof value === 'string' && value.length > 2048) throw new Error('Doğrulama alanı çok uzun.');
+      if (!['string','boolean','number'].includes(typeof value) || (typeof value==='number'&&!Number.isFinite(value))) throw new Error('Doğrulama alanı türü geçersiz.');
+    }
+    return botManager.submitServerDialog(id, actionIndex, values);
+  });
   ipcMain.handle('bots:run-script', async (_event, id, source) => {
     requireString(id, 'Hesap kimliği', 80);
     if (typeof source !== 'string' || source.length > 12000) throw new Error('Script çok uzun.');
