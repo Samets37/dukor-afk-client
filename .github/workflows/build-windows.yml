@@ -32,6 +32,8 @@ jobs:
         run: |
           $version = node -p "require('./package.json').version"
           $tag = "v$version"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git fetch origin --tags
           if (-not (git tag --list $tag)) {
             git tag -a $tag -m "Dukor $tag"
