@@ -13,17 +13,21 @@
     "start": "electron .",
     "dev": "electron .",
     "test": "node --test",
-    "dist:win": "electron-builder --win portable --x64 --publish never",
-    "dist:dir": "electron-builder --dir"
+    "dist:win": "npm run make-icon && electron-builder --win nsis --x64",
+    "dist:dir": "electron-builder --dir",
+    "make-icon": "node scripts/create-icon.cjs"
   },
   "dependencies": {
     "mineflayer": "4.39.1",
     "socks": "2.8.11",
-    "@wp2508/mineflayer": "4.42.11"
+    "@wp2508/mineflayer": "4.42.11",
+    "electron-updater": "^6.6.2"
   },
   "devDependencies": {
     "electron": "45.8.3",
-    "electron-builder": "26.18.1"
+    "electron-builder": "26.18.1",
+    "sharp": "^0.34.5",
+    "png-to-ico": "^3.0.1"
   },
   "build": {
     "appId": "com.dukor.afkclient",
@@ -44,14 +48,30 @@
     "win": {
       "target": [
         {
-          "target": "portable",
+          "target": "nsis",
           "arch": [
             "x64"
           ]
         }
       ],
       "artifactName": "Dukor-${version}-Portable.${ext}",
-      "requestedExecutionLevel": "asInvoker"
-    }
+      "requestedExecutionLevel": "asInvoker",
+      "icon": "assets/dukor-logo.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Samets37",
+        "repo": "dukor-afk-client",
+        "private": true
+      }
+    ]
   }
 }

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage, Tray, Menu, nativeImage } = require('electron');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -9,6 +9,8 @@ const { BotManager } = require('../src/bot/bot-manager.cjs');
 app.setAppUserModelId('com.dukor.afkclient');
 
 let mainWindow = null;
+let tray = null;
+let isQuitting = false;
 let profileStore = null;
 let secureStore = null;
 let botManager = null;
@@ -37,7 +39,37 @@ function assertProfileInput(profile) {
   }
 }
 
-async function createWindow() {
+async 
+function showDukorWindow() {
+  if (!mainWindow) { createWindow(); }
+  if (mainWindow) {
+    try { mainWindow.setSkipTaskbar(false); } catch {}
+    mainWindow.show();
+    mainWindow.focus();
+  }
+}
+
+function createDukorTray() {
+  if (tray) return;
+  const iconPath = path.join(__dirname, '..', 'assets', 'dukor-logo.ico');
+  let icon = nativeImage.createFromPath(iconPath);
+  if (icon.isEmpty()) {
+    // Fallback to the repository's vector mark if an ICO is unavailable.
+    icon = nativeImage.createFromPath(path.join(__dirname, '..', 'assets', 'dukor-logo.svg'));
+  }
+  if (!icon.isEmpty()) icon = icon.resize({ width: 16, height: 16 });
+  tray = new Tray(icon);
+  tray.setToolTip('DUKOR AFK Client');
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: "Dukor'u Aç", click: showDukorWindow },
+    { type: 'separator' },
+    { label: 'Tamamen Kapat', click: () => { isQuitting = true; app.quit(); } }
+  ]));
+  tray.on('click', showDukorWindow);
+  tray.on('double-click', showDukorWindow);
+}
+
+function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -59,7 +91,15 @@ async function createWindow() {
 
   mainWindow.once('ready-to-show', () => mainWindow.show());
   mainWindow.on('closed', () => { mainWindow = null; });
-  await mainWindow.loadFile(path.join(__dirname, '..', 'src', 'index.html'));
+  await
+    mainWindow.on('close', (event) => {
+      if (!isQuitting) {
+        event.preventDefault();
+        mainWindow.hide();
+        try { mainWindow.setSkipTaskbar(true); } catch {}
+      }
+    });
+ mainWindow.loadFile(path.join(__dirname, '..', 'src', 'index.html'));
 }
 
 function registerIpc() {
@@ -196,7 +236,8 @@ app.whenReady().then(async () => {
   botManager = new BotManager({ profileStore, appDataPath });
   botManager.on('event', sendToRenderer);
   registerIpc();
-  await createWindow();
+  await createDukorTray();
+  createWindow();
 
   app.on('activate', async () => {
     if (BrowserWindow.getAllWindows().length === 0) await createWindow();
@@ -214,5 +255,5 @@ app.on('before-quit', event => {
 });
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
+  // Keep the client alive in the Windows notification area when its window closes.
 });

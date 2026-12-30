@@ -54,13 +54,13 @@ jobs:
           Copy-Item "src/core/*" "delivery/Sources/src/core/"
           Copy-Item "assets/*" "delivery/Sources/assets/"
           Copy-Item "tests/*" "delivery/Sources/tests/"
-          Compress-Archive -Path "delivery/*" -DestinationPath "Dukor-Windows-Portable.zip" -Force
+          Compress-Archive -Path "delivery/*" -DestinationPath "Dukor-Windows-Setup.zip" -Force
           Get-Item "delivery/Dukor.exe" | Format-List Name,Length
 
       - name: Upload Dukor EXE and source
         uses: actions/upload-artifact@v4
         with:
-          name: Dukor-Windows-Portable
-          path: Dukor-Windows-Portable.zip
+          name: Dukor-Windows-Setup
+          path: Dukor-Windows-Setup.zip
           if-no-files-found: error
           retention-days: 30
