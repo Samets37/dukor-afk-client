@@ -29,7 +29,7 @@ class BotManager extends EventEmitter {
     if (existing && ['online', 'connecting', 'logging-in', 'reconnecting'].includes(existing.status)) return existing.snapshot();
     const profile = this.profileStore.getRuntimeProfile(id);
     if (!profile) throw new Error('Hesap bulunamadı.');
-    const instance = existing ?? new BotInstance(profile, { appDataPath: this.appDataPath });
+    const instance = existing ?? new BotInstance(profile, { appDataPath: this.appDataPath, getSettings: () => this.profileStore.settings });
     if (!existing) {
       this.bots.set(id, instance);
       instance.on('event', event => this.publish(event));
