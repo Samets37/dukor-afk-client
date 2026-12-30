@@ -9,8 +9,29 @@
   <link rel="icon" href="../assets/dukor-logo.svg" type="image/svg+xml">
 </head>
 <body>
-  <div id="app">
+  <div id="app" class="startup-mode">
     <div class="app-backdrop"></div>
+    <section id="startup-overlay" class="startup-overlay" aria-live="polite">
+      <div class="update-card">
+        <div class="update-brand">
+          <img src="../assets/dukor-logo.svg" alt="" class="update-logo">
+          <div><strong>DUKOR</strong><span>AFK CLIENT</span></div>
+          <span class="update-version">1.2.5</span>
+        </div>
+        <div class="update-symbol" aria-hidden="true"><span>↻</span></div>
+        <h1 id="update-title">Güncellemeler kontrol ediliyor</h1>
+        <p id="update-description">DUKOR için yeni bir sürüm olup olmadığına bakılıyor.</p>
+        <div id="update-progress" class="update-progress hidden">
+          <div class="update-progress-track"><span id="update-progress-fill"></span></div>
+          <div class="update-progress-meta"><span id="update-status">İndirme hazırlanıyor</span><strong id="update-percent">0%</strong></div>
+        </div>
+        <div id="update-actions" class="update-actions hidden">
+          <button id="update-close" class="btn btn-secondary">Kapat</button>
+          <button id="update-install" class="btn btn-primary">↓ Güncelle</button>
+        </div>
+        <div class="update-footnote">Güvenli güncelleme • GitHub Releases</div>
+      </div>
+    </section>
     <header class="titlebar">
       <div class="brand drag-region">
         <img src="../assets/dukor-logo.svg" alt="" class="brand-logo">
@@ -40,7 +61,7 @@
           <button class="btn btn-primary full-width" id="add-account-btn"><span class="btn-symbol">＋</span> Yeni Hesap Ekle</button>
           <button class="btn btn-secondary full-width" id="connect-all-btn"><span class="btn-symbol">▶</span> Tüm Hesaplara Gir</button>
           <div class="sidebar-meta">
-            <span class="version-badge">DUKOR <b>1.2.4</b></span>
+            <span class="version-badge">DUKOR <b>1.2.5</b></span>
             <span>JAVA EDITION</span>
           </div>
         </div>

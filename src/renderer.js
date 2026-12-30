@@ -157,6 +157,44 @@ async function saveProfile(event) {
 async function toggleConnection(id) { const b=bot(id); if(b&&['online','connecting','logging-in','reconnecting'].includes(b.status))await invoke(()=>window.dukor.disconnect(id),'Bağlantı kesildi.');else await invoke(()=>window.dukor.connect(id),'Bağlantı isteği gönderildi.'); }
 async function handleEvent(evt) {
   if(!evt||typeof evt!=='object')return;
+  if(evt.type==='startup-ready'){
+    $('#app').classList.remove('startup-mode');
+    $('#startup-overlay').classList.add('hidden');
+    return;
+  }
+  if(evt.type==='startup-update'){
+    $('#update-title').textContent='Yeni DUKOR güncellemesi';
+    $('#update-description').textContent='Sürüm '+(evt.version||'')+' bulundu. Güncellemeyi indirerek en yeni sürüme geçebilirsin.';
+    $('#update-actions').classList.remove('hidden');
+    return;
+  }
+  if(evt.type==='update-progress'){
+    $('#update-progress').classList.remove('hidden');
+    const percent=Math.max(0,Math.min(100,Number(evt.percent)||0));
+    $('#update-progress-fill').style.width=percent+'%';
+    $('#update-percent').textContent=Math.floor(percent)+'%';
+    $('#update-status').textContent='Güncelleme indiriliyor...';
+    $('#update-install').disabled=true;
+    $('#update-install').textContent='İndiriliyor';
+    return;
+  }
+  if(evt.type==='update-downloaded'){
+    $('#update-progress').classList.remove('hidden');
+    $('#update-progress-fill').style.width='100%';
+    $('#update-percent').textContent='100%';
+    $('#update-status').textContent='İndirme tamamlandı. Kurulum başlatılıyor...';
+    $('#update-install').disabled=true;
+    $('#update-close').disabled=true;
+    return;
+  }
+  if(evt.type==='update-error'){
+    $('#update-progress').classList.add('hidden');
+    $('#update-title').textContent='Güncelleme indirilemedi';
+    $('#update-description').textContent=evt.message||'Bir hata oluştu. İnternet bağlantını kontrol edip yeniden deneyebilirsin.';
+    $('#update-install').disabled=false;
+    $('#update-install').textContent='Tekrar dene';
+    return;
+  }
   if(evt.type==='status'||evt.type==='state'){if(evt.state)state.bots.set(evt.id,evt.state);renderAccounts();renderSelected();return;}
   if(evt.type==='log'||evt.type==='chat'){appendChat(evt.id,evt);return;}
   if(evt.type==='inventory'){if(evt.id===state.currentId){state.inventory=evt.items||[];renderInventory();}return;}
@@ -172,6 +210,24 @@ async function loadState() {
 }
 function openSettings() { $('#background-overlay').value=Math.round((state.settings.backgroundOverlay??.72)*100);$('#connect-gap').value=String(state.settings.connectGapMs??1400);$('#theme-color').value=state.settings.accentColor||'#ff6a00';$('#queue-wait-minutes').value=String(state.settings.queueWaitMinutes??120);$('#settings-dialog').showModal(); }
 function wire() {
+  $('#update-close').onclick=()=>window.dukor.closeUpdate();
+  $('#update-install').onclick=async()=>{
+    const button=$('#update-install');
+    button.disabled=true;
+    button.textContent='Başlatılıyor...';
+    $('#update-progress').classList.remove('hidden');
+    $('#update-status').textContent='Güncelleme indirmeye hazırlanıyor...';
+    try {
+      const started=await window.dukor.downloadUpdate();
+      if(!started){button.disabled=false;button.textContent='Tekrar dene';}
+    } catch(error) {
+      $('#update-title').textContent='Güncelleme başlatılamadı';
+      $('#update-description').textContent=error?.message||'Güncelleme indirilemedi.';
+      button.disabled=false;
+      button.textContent='Tekrar dene';
+      $('#update-progress').classList.add('hidden');
+    }
+  };
   $('#minimize-btn').onclick=()=>window.dukor.minimize();$('#maximize-btn').onclick=()=>window.dukor.maximize();$('#close-btn').onclick=()=>window.dukor.close();
   $('#add-account-btn').onclick=()=>openProfileDialog();$('#settings-btn').onclick=openSettings;
   $('#connect-all-btn').onclick=async()=>{if(!state.profiles.length){toast('Önce hesap ekle.');return;}await invoke(()=>window.dukor.connectAll(),'Toplu bağlanma kuyruğa alındı.');};

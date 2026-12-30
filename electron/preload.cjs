@@ -6,6 +6,8 @@ contextBridge.exposeInMainWorld('dukor', Object.freeze({
   minimize: () => invoke('window:minimize'),
   maximize: () => invoke('window:maximize'),
   close: () => invoke('window:close'),
+  closeUpdate: () => invoke('updater:close'),
+  downloadUpdate: () => invoke('updater:download'),
   getState: () => invoke('app:get-state'),
 
   saveProfile: profile => invoke('profiles:save', profile),

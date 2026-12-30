@@ -16,9 +16,45 @@ let isQuitting = false;
 let profileStore = null;
 let secureStore = null;
 let botManager = null;
+let startupPhase = 'checking';
+let startupRendererReady = false;
+let pendingStartupEvent = null;
+let startupUpdateInfo = null;
+let updateDownloadStarted = false;
 
 function sendToRenderer(event) {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('dukor:event', event);
+}
+
+function sendStartupEvent(event) {
+  if (!mainWindow || mainWindow.isDestroyed()) { pendingStartupEvent = event; return; }
+  if (startupRendererReady) sendToRenderer(event);
+  else pendingStartupEvent = event;
+}
+
+function continueNormalStartup() {
+  if (startupPhase !== 'checking') return;
+  startupPhase = 'ready';
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.setMinimumSize(1120, 720);
+    mainWindow.setResizable(true);
+    mainWindow.setSize(1440, 900);
+    mainWindow.center();
+  }
+  sendStartupEvent({ type: 'startup-ready' });
+}
+
+function showStartupUpdate(info) {
+  if (startupPhase !== 'checking') return;
+  startupPhase = 'update';
+  startupUpdateInfo = info || {};
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.setMinimumSize(560, 390);
+    mainWindow.setResizable(false);
+    mainWindow.setSize(620, 430);
+    mainWindow.center();
+  }
+  sendStartupEvent({ type: 'startup-update', version: startupUpdateInfo.version || 'Yeni sürüm' });
 }
 
 function requireString(value, label, max = 256) {
@@ -51,25 +87,45 @@ function showDukorWindow() {
 
 
 function setupDukorAutoUpdater() {
-  if (!app.isPackaged) return;
-  // Releases are public, so the installed client needs no embedded access token.
-  autoUpdater.autoDownload = true;
-  autoUpdater.autoInstallOnAppQuit = true;
+  if (!app.isPackaged) { continueNormalStartup(); return; }
+  autoUpdater.autoDownload = false;
+  autoUpdater.autoInstallOnAppQuit = false;
   autoUpdater.allowDowngrade = false;
-  autoUpdater.on('checking-for-update', () => console.log('[DUKOR] GitHub updates checking.'));
-  autoUpdater.on('update-available', info => {
-    console.log('[DUKOR] Update available:', info.version);
-    try { tray?.displayBalloon({ title: 'DUKOR güncellemesi', content: 'Yeni sürüm bulundu, indiriliyor.' }); } catch {}
-  });
-  autoUpdater.on('update-not-available', () => console.log('[DUKOR] App is up to date.'));
-  autoUpdater.on('update-downloaded', info => {
-    console.log('[DUKOR] Update downloaded:', info.version);
-    try { tray?.displayBalloon({ title: 'DUKOR güncellemesi hazır', content: 'Güncelleme, uygulamadan tamamen çıkınca kurulacak.' }); } catch {}
-  });
-  autoUpdater.on('error', error => console.warn('[DUKOR] Update check failed:', error?.message || 'Unknown error'));
-  autoUpdater.checkForUpdates().catch(error => console.warn('[DUKOR] Update check failed:', error?.message || 'Unknown error'));
-}
 
+  autoUpdater.on('download-progress', progress => sendStartupEvent({
+    type: 'update-progress',
+    percent: Number(progress?.percent) || 0,
+    transferred: Number(progress?.transferred) || 0,
+    total: Number(progress?.total) || 0
+  }));
+
+  autoUpdater.on('update-downloaded', info => {
+    updateDownloadStarted = false;
+    sendStartupEvent({ type: 'update-downloaded', version: info?.version || startupUpdateInfo?.version || '' });
+    setTimeout(() => {
+      try { autoUpdater.quitAndInstall(true, true); }
+      catch (error) { sendStartupEvent({ type: 'update-error', message: error?.message || 'Güncelleme kurulumu başlatılamadı.' }); }
+    }, 850);
+  });
+
+  autoUpdater.on('error', error => {
+    const message = error?.message || 'Bilinmeyen güncelleme hatası.';
+    console.warn('[DUKOR] Update operation failed:', message);
+    if (startupPhase === 'checking') continueNormalStartup();
+    else if (startupPhase === 'update') {
+      updateDownloadStarted = false;
+      sendStartupEvent({ type: 'update-error', message });
+    }
+  });
+
+  autoUpdater.checkForUpdates().then(result => {
+    if (result?.isUpdateAvailable) showStartupUpdate(result.updateInfo);
+    else continueNormalStartup();
+  }).catch(error => {
+    console.warn('[DUKOR] Update check failed:', error?.message || 'Unknown error');
+    continueNormalStartup();
+  });
+}
 function createDukorTray() {
   if (tray) return;
   const iconPath = path.join(__dirname, '..', 'assets', 'dukor-logo.ico');
@@ -91,11 +147,13 @@ function createDukorTray() {
 }
 
 function createWindow() {
+  startupRendererReady = false;
   mainWindow = new BrowserWindow({
-    width: 1440,
-    height: 900,
-    minWidth: 1120,
-    minHeight: 720,
+    width: 620,
+    height: 430,
+    minWidth: 560,
+    minHeight: 390,
+    resizable: false,
     frame: false,
     show: false,
     backgroundColor: '#111113',
@@ -112,15 +170,27 @@ function createWindow() {
   });
 
   mainWindow.once('ready-to-show', () => mainWindow.show());
+  mainWindow.webContents.once('did-finish-load', () => {
+    startupRendererReady = true;
+    if (pendingStartupEvent) {
+      const event = pendingStartupEvent;
+      pendingStartupEvent = null;
+      sendToRenderer(event);
+    }
+  });
   mainWindow.on('closed', () => { mainWindow = null; });
-  mainWindow.on('close', (event) => {
-      if (!isQuitting) {
-        event.preventDefault();
-        mainWindow.hide();
-        try { mainWindow.setSkipTaskbar(true); } catch {}
-      }
-    });
- mainWindow.loadFile(path.join(__dirname, '..', 'src', 'index.html'));
+  mainWindow.on('close', event => {
+    if (isQuitting) return;
+    if (startupPhase !== 'ready') {
+      event.preventDefault();
+      app.quit();
+      return;
+    }
+    event.preventDefault();
+    mainWindow.hide();
+    try { mainWindow.setSkipTaskbar(true); } catch {}
+  });
+  mainWindow.loadFile(path.join(__dirname, '..', 'src', 'index.html'));
 }
 
 function registerIpc() {
@@ -132,6 +202,18 @@ function registerIpc() {
     return mainWindow.isMaximized();
   });
   ipcMain.handle('window:close', () => mainWindow?.close());
+  ipcMain.handle('updater:close', () => { app.quit(); return true; });
+  ipcMain.handle('updater:download', async () => {
+    if (startupPhase !== 'update' || !startupUpdateInfo) throw new Error('Şu anda indirilecek bir Dukor güncellemesi bulunmuyor.');
+    if (updateDownloadStarted) return true;
+    updateDownloadStarted = true;
+    try { await autoUpdater.downloadUpdate(); return true; }
+    catch (error) {
+      updateDownloadStarted = false;
+      sendStartupEvent({ type: 'update-error', message: error?.message || 'Güncelleme indirilemedi.' });
+      return false;
+    }
+  });
 
   ipcMain.handle('app:get-state', async () => {
     let backgroundData = null;
@@ -281,8 +363,8 @@ app.whenReady().then(async () => {
   botManager.on('event', sendToRenderer);
   registerIpc();
   await createDukorTray();
-  setupDukorAutoUpdater();
   createWindow();
+  setupDukorAutoUpdater();
 
   app.on('activate', async () => {
     if (BrowserWindow.getAllWindows().length === 0) await createWindow();
