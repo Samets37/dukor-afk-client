@@ -59,6 +59,8 @@ class BotInstance extends EventEmitter {
     this.startedAt = null;
     this.lastError = '';
     this._connecting = false;
+    this._spawned = false;
+    this._serverKickedBeforeSpawn = false;
   }
 
   snapshot() {
@@ -94,6 +96,8 @@ class BotInstance extends EventEmitter {
   }
 
   async connect() {
+    this._spawned = false;
+    this._serverKickedBeforeSpawn = false;
     this.manualDisconnect = false;
     if (this._connecting || this.status === 'online') return;
     if (this.reconnectTimer) { clearTimeout(this.reconnectTimer); this.reconnectTimer = null; }
@@ -119,7 +123,7 @@ class BotInstance extends EventEmitter {
       version,
       hideErrors: false,
       keepAlive: true,
-      checkTimeoutInterval: 30000,
+      checkTimeoutInterval: 300000, // Longer grace period for legitimate server queues/loading screens.
       profilesFolder: path.join(this.appDataPath, 'msa-cache'),
       onMsaCode: data => this.emit('event', {
         type: 'msa-code',
@@ -160,6 +164,8 @@ class BotInstance extends EventEmitter {
 
     bot.once('spawn', () => {
       this._connecting = false;
+      this._spawned = true;
+      this._serverKickedBeforeSpawn = false;
       this.startedAt = Date.now();
       this.setStatus('online');
       this.log('Connected as ' + bot.username + ' on ' + (bot.version || 'unknown version') + '.');
@@ -181,6 +187,7 @@ class BotInstance extends EventEmitter {
     });
 
     bot.on('kicked', (reason, loggedIn) => {
+      if (!this._spawned) this._serverKickedBeforeSpawn = true;
       const message = describeKickReason(reason);
       const phase = loggedIn ? 'login sonrası' : 'login aşamasında';
       this.lastError = message;
@@ -197,6 +204,8 @@ class BotInstance extends EventEmitter {
     bot.on('windowUpdate', () => this.emit('event', { type: 'inventory', id: this.profile.id, items: this.getInventory() }));
 
     bot.once('end', reason => {
+      const avoidQueueReset = this._serverKickedBeforeSpawn && !this._spawned;
+      this._serverKickedBeforeSpawn = false;
       this._connecting = false;
       this.stopTimers();
       if (this.stableTimer) clearTimeout(this.stableTimer);
@@ -205,7 +214,11 @@ class BotInstance extends EventEmitter {
       this.bot = null;
       this.startedAt = null;
       this.setStatus('offline');
-      this.scheduleReconnect();
+      if (avoidQueueReset) {
+        this.log('Automatic reconnect paused after a server kick before world spawn. This avoids repeatedly restarting the server queue; reconnect manually after checking the kick reason.', 'warning');
+      } else {
+        this.scheduleReconnect();
+      }
     });
   }
 
