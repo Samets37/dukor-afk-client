@@ -1,5 +1,5 @@
 const VERSION_OPTIONS = ['auto','1.8.9','1.12.2','1.16.5','1.18.2','1.20.1','1.20.4','1.21.1','1.21.4','1.21.11','26.1','26.2','26.3','26.4','26.4.1'];
-const state = { profiles: [], bots: new Map(), logs: new Map(), inventory: [], currentId: null, page: 'chat', settings: {backgroundOverlay:0.72,connectGapMs:1400}, secureStorageAvailable:false, authUrl:null };
+const state = { profiles: [], bots: new Map(), logs: new Map(), inventory: [], currentId: null, page: 'chat', settings: {backgroundOverlay:0.72,connectGapMs:1400,accentColor:'#ff6a00',queueWaitMinutes:120}, secureStorageAvailable:false, authUrl:null };
 const $ = s => document.querySelector(s);
 const $$ = s => Array.from(document.querySelectorAll(s));
 const el = (tag, cls, text) => { const n=document.createElement(tag); if(cls)n.className=cls; if(text!==undefined)n.textContent=text; return n; };
@@ -10,7 +10,8 @@ function bot(id=state.currentId) { return state.bots.get(id)||null; }
 function initials(name) { return String(name||'DK').slice(0,2).toUpperCase(); }
 function statusText(s) { return ({online:'Çevrimiçi',connecting:'Bağlanıyor','logging-in':'Giriş yapılıyor',reconnecting:'Yeniden bağlanıyor',error:'Hata',offline:'Çevrimdışı'})[s]||'Çevrimdışı'; }
 function statusClass(s) { return ({online:'online',connecting:'connecting','logging-in':'logging-in',reconnecting:'reconnecting',error:'error'})[s]||'offline'; }
-function setBackground(data) { $('.app-backdrop').style.backgroundImage=data?'url("'+data+'")':''; $('#settings-preview').style.backgroundImage=data?'url("'+data+'")':'linear-gradient(135deg,#3a271b,#141416)'; $('#app').style.setProperty('--bg-overlay',String(state.settings.backgroundOverlay??.72)); }
+function applyAccentColor(value) { const color=/^#[0-9a-f]{6}$/i.test(String(value||''))?String(value):'#ff6a00'; const rgb=[1,3,5].map(i=>parseInt(color.slice(i,i+2),16)).join(', '); document.documentElement.style.setProperty('--orange',color); document.documentElement.style.setProperty('--orange-2',color); document.documentElement.style.setProperty('--orange-soft','rgba('+rgb+', .14)'); document.documentElement.style.setProperty('--accent-rgb',rgb); }
+function setBackground(data) { $('.app-backdrop').style.backgroundImage=data?'url("'+data+'")':''; $('#settings-preview').style.backgroundImage=data?'url("'+data+'")':'linear-gradient(135deg,#3a271b,#141416)'; $('#app').style.setProperty('--bg-overlay',String(state.settings.backgroundOverlay??.72)); applyAccentColor(state.settings.accentColor); }
 
 function renderAccounts() {
   const list=$('#account-list'); list.replaceChildren(); $('#account-count').textContent='('+state.profiles.length+')';
@@ -27,6 +28,7 @@ function renderAccounts() {
     card.addEventListener('click',e=>{ if(!e.target.closest('button'))selectAccount(p.id); }); list.append(card);
   });
 }
+function renderQueueInfo() { const node=$('#queue-info'); const b=bot(); if(!node)return; if(!b||!b.queueWaitStartedAt||b.status!=='logging-in'){node.textContent='';return;} const elapsed=Math.max(0,Date.now()-Number(b.queueWaitStartedAt)); const place=Number.isInteger(b.queuePosition)&&b.queuePosition>0?'Sıra #'+b.queuePosition:'Sıra bilgisi bekleniyor'; node.textContent=place+' • Bekleme '+uptime(elapsed); }
 function renderSelected() {
   const p=profile(), b=bot();
   $('#selected-name').textContent=p?p.username:'Hesap seçilmedi'; $('#selected-avatar').textContent=p?initials(p.username):'DK';
@@ -36,7 +38,7 @@ function renderSelected() {
   $('#selected-connect-btn').classList.toggle('btn-danger-outline',!!(b&&b.status==='online')); $('#selected-connect-btn').classList.toggle('btn-primary',!(b&&b.status==='online'));
   $('#auto-home-toggle').disabled=!p; $('#auto-home-toggle').checked=!!(p&&p.autoHome); $('#inventory-account').textContent=p?p.username.toUpperCase():'HESAP SEÇİLMEDİ';
   $('#footer-status').replaceChildren(el('i','footer-dot'),document.createTextNode(p?(statusText(b&&b.status).toUpperCase()+' • '+p.host+':'+p.port):'BEKLENİYOR • Henüz bağlantı yok'));
-  $('.main-footer').classList.toggle('connected',!!(b&&b.status==='online')); renderStats();
+  $('.main-footer').classList.toggle('connected',!!(b&&b.status==='online')); renderStats(); renderQueueInfo();
 }
 function selectAccount(id) { state.currentId=id; renderAccounts(); renderSelected(); renderChat(); renderInventory(); }
 function appendChat(id,item) { if(!state.logs.has(id))state.logs.set(id,[]); const lines=state.logs.get(id); lines.push(item); if(lines.length>1200)lines.splice(0,lines.length-1200); if(id===state.currentId&&state.page==='chat') { const f=$('#chat-filter').value.trim().toLowerCase(); if(!f||String(item.message).toLowerCase().includes(f))appendChatNode(item); updateChatEmpty(); } }
@@ -90,7 +92,7 @@ async function loadState() {
   const s=await window.dukor.getState();state.profiles=s.profiles||[];state.bots=new Map((s.bots||[]).map(x=>[x.id,x]));state.settings=s.settings||state.settings;state.secureStorageAvailable=!!s.secureStorageAvailable;
   setBackground(state.settings.backgroundData);$('#background-overlay').value=Math.round((state.settings.backgroundOverlay??.72)*100);$('#connect-gap').value=String(state.settings.connectGapMs??1400);renderAccounts();selectAccount(state.profiles[0]?.id||null);
 }
-function openSettings() { $('#background-overlay').value=Math.round((state.settings.backgroundOverlay??.72)*100);$('#connect-gap').value=String(state.settings.connectGapMs??1400);$('#settings-dialog').showModal(); }
+function openSettings() { $('#background-overlay').value=Math.round((state.settings.backgroundOverlay??.72)*100);$('#connect-gap').value=String(state.settings.connectGapMs??1400);$('#theme-color').value=state.settings.accentColor||'#ff6a00';$('#queue-wait-minutes').value=String(state.settings.queueWaitMinutes??120);$('#settings-dialog').showModal(); }
 function wire() {
   $('#minimize-btn').onclick=()=>window.dukor.minimize();$('#maximize-btn').onclick=()=>window.dukor.maximize();$('#close-btn').onclick=()=>window.dukor.close();
   $('#add-account-btn').onclick=()=>openProfileDialog();$('#settings-btn').onclick=openSettings;
@@ -109,8 +111,10 @@ function wire() {
   $$('[data-close]').forEach(b=>b.onclick=()=>$('#'+b.dataset.close).close());
   $('#proxy-enabled').onchange=()=>$('#proxy-fields').style.opacity=$('#proxy-enabled').checked?'1':'.45';
   $('#authme-enabled').onchange=()=>$('#authme-fields').style.opacity=$('#authme-enabled').checked?'1':'.45';
-  $('#settings-form').onsubmit=async e=>{e.preventDefault();const settings={backgroundOverlay:Number($('#background-overlay').value)/100,connectGapMs:Number($('#connect-gap').value)};const saved=await invoke(()=>window.dukor.saveSettings(settings),'Ayarlar kaydedildi.');if(saved){state.settings={...state.settings,...saved};setBackground(state.settings.backgroundData);$('#settings-dialog').close();}};
+  $('#settings-form').onsubmit=async e=>{e.preventDefault();const settings={backgroundOverlay:Number($('#background-overlay').value)/100,connectGapMs:Number($('#connect-gap').value),accentColor:$('#theme-color').value,queueWaitMinutes:Number($('#queue-wait-minutes').value)};const saved=await invoke(()=>window.dukor.saveSettings(settings),'Ayarlar kaydedildi.');if(saved){state.settings={...state.settings,...saved};setBackground(state.settings.backgroundData);$('#settings-dialog').close();}};
   $('#background-overlay').oninput=e=>{state.settings.backgroundOverlay=Number(e.target.value)/100;setBackground(state.settings.backgroundData);};
+  $('#theme-color').oninput=e=>applyAccentColor(e.target.value);
+  $('#settings-dialog').addEventListener('close',()=>applyAccentColor(state.settings.accentColor||'#ff6a00'));
   $('#choose-background-btn').onclick=async()=>{const r=await invoke(()=>window.dukor.chooseBackground());if(r){state.settings.backgroundPath=r.path;state.settings.backgroundData=r.dataUrl;setBackground(r.dataUrl);}};
   $('#clear-background-btn').onclick=async()=>{const ok=await invoke(()=>window.dukor.clearBackground());if(ok){state.settings.backgroundPath=null;state.settings.backgroundData=null;setBackground(null);}};
   $('#run-script-btn').onclick=async()=>{if(!state.currentId){toast('Önce hesap seç.');return;}const r=await invoke(()=>window.dukor.runScript(state.currentId,$('#script-editor').value));if(r)toast(r.count+' komut çalıştırıldı.','success');};
@@ -122,4 +126,4 @@ function wire() {
   document.addEventListener('keydown',e=>{if(e.key==='Escape')$$('dialog[open]').forEach(d=>d.close());});
 }
 async function sendQuick(message){if(!state.currentId){toast('Önce hesap seç.');return;}await invoke(()=>window.dukor.send(state.currentId,message),message+' gönderildi.');}
-(async()=>{wire();window.dukor.onEvent(handleEvent);fillVersions();await loadState();setInterval(renderStats,1000);})().catch(e=>toast('Dukor açılamadı: '+e.message,'error'));
+(async()=>{wire();window.dukor.onEvent(handleEvent);fillVersions();await loadState();setInterval(()=>{renderStats();renderQueueInfo();},1000);})().catch(e=>toast('Dukor açılamadı: '+e.message,'error'));
